@@ -2096,6 +2096,7 @@ async fn test_admin_force_delete_rejects_instance_committed_before_machine_lock(
         nvlink: InstanceNvLinkConfig::default(),
         spxconfig: InstanceSpxConfig::default(),
         power_profile: None,
+        uefi_settings_profile: None,
     };
     let version = ConfigVersion::initial();
     db::instance::batch_persist(

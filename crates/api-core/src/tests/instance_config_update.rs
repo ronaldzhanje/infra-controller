@@ -2287,6 +2287,7 @@ async fn test_update_instance_config(_: PgPoolOptions, options: PgConnectOptions
         nvlink: None,
         spxconfig: None,
         power_profile: Some("baseline".to_string()),
+        uefi_settings_profile: None,
     };
 
     let initial_metadata = rpc::Metadata {
@@ -3575,6 +3576,7 @@ async fn test_reject_invalid_instance_config_updates(_: PgPoolOptions, options: 
         nvlink: None,
         spxconfig: None,
         power_profile: None,
+        uefi_settings_profile: None,
     };
 
     let initial_metadata = rpc::Metadata {
@@ -3938,6 +3940,7 @@ async fn test_update_instance_config_rejects_interface_anycast_prefix_outside_vp
                     network_security_group_id: None,
                     dpu_extension_services: None,
                     power_profile: None,
+                    uefi_settings_profile: None,
                 }),
                 instance_id: instance.rpc_id(),
                 metadata: Some(rpc::forge::Metadata {
@@ -4019,6 +4022,7 @@ async fn test_update_instance_config_vpc_prefix_no_network_update(
         nvlink: None,
         spxconfig: None,
         power_profile: None,
+        uefi_settings_profile: None,
     };
 
     let initial_metadata = rpc::Metadata {
@@ -4572,6 +4576,7 @@ async fn test_update_explicit_vpc_prefix_to_automatic_vpc_reuses_active_resource
         nvlink: None,
         spxconfig: None,
         power_profile: None,
+        uefi_settings_profile: None,
     };
     let tinstance = mh
         .instance_builer(&env)
@@ -4796,6 +4801,7 @@ async fn test_update_slaac_vpc_rejects_explicit_ipv6_before_resource_reuse(
             nvlink: None,
             spxconfig: None,
             power_profile: None,
+            uefi_settings_profile: None,
         };
         let instance = managed_host
             .instance_builer(&env)
@@ -5135,6 +5141,7 @@ async fn test_update_instance_config_vpc_prefix_network_update_multidpu(
         nvlink: None,
         spxconfig: None,
         power_profile: None,
+        uefi_settings_profile: None,
     };
 
     let initial_metadata = rpc::Metadata {
@@ -5317,6 +5324,7 @@ async fn test_update_instance_config_vpc_prefix_network_update_different_prefix_
                     nvlink: None,
                     spxconfig: None,
                     power_profile: None,
+                    uefi_settings_profile: None,
                 })
                 .metadata(rpc::Metadata {
                     name: "test_instance".to_string(),
@@ -5360,6 +5368,7 @@ async fn test_update_instance_config_vpc_prefix_network_update_different_prefix_
                     nvlink: None,
                     spxconfig: None,
                     power_profile: None,
+                    uefi_settings_profile: None,
                 })
                 .metadata(rpc::Metadata {
                     name: "test_instance".to_string(),
@@ -5405,6 +5414,7 @@ async fn test_update_instance_config_vpc_prefix_network_update_different_prefix_
                     nvlink: None,
                     spxconfig: None,
                     power_profile: None,
+                    uefi_settings_profile: None,
                 })
                 .metadata(rpc::Metadata {
                     name: "test_instance".to_string(),
@@ -5545,6 +5555,7 @@ async fn test_update_instance_config_vpc_prefix_network_update_different_prefix_
                     nvlink: None,
                     spxconfig: None,
                     power_profile: None,
+                    uefi_settings_profile: None,
                 })
                 .metadata(rpc::Metadata {
                     name: "test_instance".to_string(),
@@ -5606,6 +5617,7 @@ async fn test_update_instance_config_vpc_prefix_network_update_different_prefix_
                     nvlink: None,
                     spxconfig: None,
                     power_profile: None,
+                    uefi_settings_profile: None,
                 })
                 .metadata(rpc::Metadata {
                     name: "test_instance".to_string(),
@@ -5667,6 +5679,7 @@ async fn test_update_instance_config_vpc_prefix_network_update_different_prefix_
                     nvlink: None,
                     spxconfig: None,
                     power_profile: None,
+                    uefi_settings_profile: None,
                 })
                 .metadata(rpc::Metadata {
                     name: "test_instance".to_string(),

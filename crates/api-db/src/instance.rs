@@ -53,6 +53,7 @@ use crate::{
 pub mod nic_firmware;
 #[cfg(test)]
 mod test_vpc_local_interfaces;
+pub mod uefi_settings;
 
 #[derive(Copy, Clone)]
 pub struct IdColumn;
@@ -2685,6 +2686,7 @@ mod tests {
             nvlink: InstanceNvLinkConfig::default(),
             spxconfig: InstanceSpxConfig::default(),
             power_profile: None,
+            uefi_settings_profile: None,
         }
     }
 

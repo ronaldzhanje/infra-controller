@@ -419,6 +419,7 @@ async fn test_measurement_assigned_ready_to_waiting_for_measurements_to_ca_faile
         nvlink: None,
         spxconfig: None,
         power_profile: None,
+        uefi_settings_profile: None,
     };
     let instance_id = env
         .api
@@ -2251,6 +2252,7 @@ async fn test_allocate_network_vpc_prefix_id(_: PgPoolOptions, options: PgConnec
         network_security_group_id: None,
         dpu_extension_services: None,
         power_profile: None,
+        uefi_settings_profile: None,
     };
 
     let mut config: model::instance::config::InstanceConfig = config.try_into().unwrap();
@@ -5817,6 +5819,7 @@ async fn test_batch_allocate_instances_rolls_back_earlier_service_vpc_allocation
                 nvlink: None,
                 spxconfig: None,
                 power_profile: None,
+                uefi_settings_profile: None,
             }),
             instance_id: Some(instance_id),
             instance_type_id: None,
@@ -8832,6 +8835,7 @@ async fn test_allocate_and_update_network_config_instance(
                     dpu_extension_services: None,
                     spxconfig: None,
                     power_profile: None,
+                    uefi_settings_profile: None,
                 }),
                 instance_id: instance.rpc_id(),
                 metadata: Some(rpc::forge::Metadata {
@@ -8962,6 +8966,7 @@ async fn test_allocate_and_update_network_config_instance_state_machine(
                     network_security_group_id: None,
                     dpu_extension_services: None,
                     power_profile: None,
+                    uefi_settings_profile: None,
                 }),
                 instance_id: instance.rpc_id(),
                 metadata: Some(rpc::forge::Metadata {
@@ -9979,6 +9984,7 @@ async fn test_fnn_vrf_loopback_release_uses_remaining_host_and_service_membershi
                 network_security_group_id: None,
                 dpu_extension_services: None,
                 power_profile: None,
+                uefi_settings_profile: None,
             }),
             instance_id: Some(instance.id),
             metadata: Some(rpc::Metadata {

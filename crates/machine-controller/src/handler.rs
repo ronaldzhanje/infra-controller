@@ -79,6 +79,7 @@ use model::instance::config::network::{
 use model::instance::snapshot::InstanceSnapshot;
 use model::instance::status::SyncState;
 use model::instance::status::extension_service::{self, ExtensionServicesReadiness};
+use model::instance::uefi_settings::InstanceUefiSettingsPhase;
 use model::machine::LockdownMode::{self, Enable};
 use model::machine::infiniband::{IbConfigNotSyncedReason, ib_config_synced};
 use model::machine::nvlink::nvlink_config_synced;
@@ -10072,6 +10073,43 @@ impl StateHandler for InstanceStateHandler {
                         return Ok(StateHandlerOutcome::wait(reason.to_string()));
                     }
 
+                    if instance.deleted.is_none() && !instance.custom_pxe_reboot_requested {
+                        match uefi_settings::before_handover(ctx, mh_snapshot).await? {
+                            uefi_settings::BeforeHandover::Reboot => {}
+                            uefi_settings::BeforeHandover::Apply => {
+                                return Ok(StateHandlerOutcome::transition(
+                                    ManagedHostState::Assigned {
+                                        instance_state: InstanceState::HostPlatformConfiguration {
+                                            platform_config_state:
+                                                HostPlatformConfigurationState::UnlockHost {
+                                                    unlock_host_state:
+                                                        UnlockHostState::DisableLockdown,
+                                                },
+                                        },
+                                    },
+                                ));
+                            }
+                            uefi_settings::BeforeHandover::Fail(failure) => {
+                                return Ok(StateHandlerOutcome::transition(
+                                    ManagedHostState::Assigned {
+                                        instance_state: InstanceState::Failed {
+                                            details: FailureDetails {
+                                                cause: FailureCause::BiosSetupFailed {
+                                                    err: failure,
+                                                },
+                                                failed_at: Utc::now(),
+                                                source: FailureSource::StateMachineArea(
+                                                    StateMachineArea::AssignedInstance,
+                                                ),
+                                            },
+                                            machine_id: mh_snapshot.host_snapshot.id.into(),
+                                        },
+                                    },
+                                ));
+                            }
+                        }
+                    }
+
                     // Clear the request with this transition after the reboot is accepted.
                     // WaitingForDpusToUp already enabled the one-time script.
                     if instance.custom_pxe_reboot_requested {
@@ -10914,6 +10952,23 @@ impl StateHandler for InstanceStateHandler {
                     details,
                     machine_id,
                 } => match details.cause {
+                    FailureCause::BiosSetupFailed { .. }
+                        if uefi_settings::profile_failed(mh_snapshot) =>
+                    {
+                        if instance.deleted.is_none() {
+                            return Ok(StateHandlerOutcome::do_nothing());
+                        }
+                        Ok(StateHandlerOutcome::transition(
+                            ManagedHostState::Assigned {
+                                instance_state: InstanceState::HostPlatformConfiguration {
+                                    platform_config_state:
+                                        HostPlatformConfigurationState::FactoryResetBmc {
+                                            reset_state: FactoryResetBmcState::CheckPreconditions,
+                                        },
+                                },
+                            },
+                        ))
+                    }
                     FailureCause::BiosSetupFailed { .. } if machine_id.machine_type().is_host() => {
                         let recovered = ManagedHostState::Assigned {
                             instance_state: InstanceState::HostPlatformConfiguration {
@@ -15135,18 +15190,37 @@ async fn handle_instance_host_boot_config_stage(
             },
         )),
         HostBootConfigOutcome::Wait(reason) => Ok(StateHandlerOutcome::wait(reason)),
-        HostBootConfigOutcome::Failed { failure } => Ok(StateHandlerOutcome::transition(
-            ManagedHostState::Assigned {
-                instance_state: InstanceState::Failed {
-                    details: FailureDetails {
-                        cause: FailureCause::BiosSetupFailed { err: failure },
-                        failed_at: Utc::now(),
-                        source: FailureSource::StateMachineArea(StateMachineArea::AssignedInstance),
+        HostBootConfigOutcome::Failed { failure } => {
+            if let Some(instance_id) = uefi_settings::applying_instance(mh_snapshot) {
+                if let Err(error) = platform_config::clear_pending_bios(bmc).await {
+                    tracing::warn!(
+                        machine_id = %mh_snapshot.host_snapshot.id,
+                        %error,
+                        "failed to clear pending BIOS settings after the UEFI settings profile failed"
+                    );
+                }
+                uefi_settings::record_phase(
+                    ctx,
+                    instance_id,
+                    InstanceUefiSettingsPhase::Failed,
+                    Some(failure.clone()),
+                );
+            }
+            Ok(StateHandlerOutcome::transition(
+                ManagedHostState::Assigned {
+                    instance_state: InstanceState::Failed {
+                        details: FailureDetails {
+                            cause: FailureCause::BiosSetupFailed { err: failure },
+                            failed_at: Utc::now(),
+                            source: FailureSource::StateMachineArea(
+                                StateMachineArea::AssignedInstance,
+                            ),
+                        },
+                        machine_id: mh_snapshot.host_snapshot.id.into(),
                     },
-                    machine_id: mh_snapshot.host_snapshot.id.into(),
                 },
-            },
-        )),
+            ))
+        }
     }
 }
 
@@ -15488,7 +15562,17 @@ async fn handle_instance_host_platform_config(
                     .map_err(|e| platform_error("lockdown_bmc", e))?;
             }
 
-            InstanceState::WaitingForDpusToUp
+            if let Some(instance_id) = uefi_settings::applying_instance(mh_snapshot) {
+                uefi_settings::record_phase(
+                    ctx,
+                    instance_id,
+                    InstanceUefiSettingsPhase::Applied,
+                    None,
+                );
+                InstanceState::WaitingForRebootToReady
+            } else {
+                InstanceState::WaitingForDpusToUp
+            }
         }
         HostPlatformConfigurationState::FactoryResetBmc { .. } => {
             // We should never get here. `FactoryResetBmc` is dispatched at the top

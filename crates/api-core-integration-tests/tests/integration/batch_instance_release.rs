@@ -177,6 +177,7 @@ async fn allocate_instance(
                 dpu_extension_services: None,
                 spxconfig: None,
                 power_profile: None,
+                uefi_settings_profile: None,
             }),
             metadata: None,
             allow_unhealthy_machine: false,

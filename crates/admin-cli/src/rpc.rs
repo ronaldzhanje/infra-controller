@@ -2389,6 +2389,7 @@ impl ApiClient {
             nvlink: None,
             spxconfig: allocate_instance.spxconfig.clone(),
             power_profile: None,
+            uefi_settings_profile: allocate_instance.uefi_settings_profile.clone(),
         };
 
         let mut labels = vec![

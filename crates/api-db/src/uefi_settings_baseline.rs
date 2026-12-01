@@ -87,6 +87,21 @@ pub async fn find_for_update(
         .map_err(|error| DatabaseError::query(query, error))
 }
 
+/// The baseline for `hardware_class`, if any, locked against updates for the
+/// transaction.
+pub async fn find_for_share(
+    txn: &mut PgConnection,
+    hardware_class: &str,
+) -> DatabaseResult<Option<UefiSettingsBaseline>> {
+    let query = "SELECT hardware_class, version, settings, updated_at, updated_by
+                 FROM uefi_settings_baselines WHERE hardware_class = $1 FOR SHARE";
+    sqlx::query_as(query)
+        .bind(hardware_class)
+        .fetch_optional(txn)
+        .await
+        .map_err(|error| DatabaseError::query(query, error))
+}
+
 /// Every baseline, by hardware class.
 pub async fn list(db: impl DbReader<'_>) -> DatabaseResult<Vec<UefiSettingsBaseline>> {
     let query = "SELECT hardware_class, version, settings, updated_at, updated_by

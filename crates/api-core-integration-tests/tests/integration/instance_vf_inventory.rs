@@ -100,6 +100,7 @@ async fn test_dpf_topology_rejects_unselected_vf_on_create_and_update(
                     nvlink: None,
                     spxconfig: None,
                     power_profile: None,
+                    uefi_settings_profile: None,
                 }),
                 metadata: Some(rpc::forge::Metadata {
                     name: "topology-update".to_string(),
@@ -192,6 +193,7 @@ async fn test_instance_vf_inventory_rejects_unavailable_vf_on_create_and_update(
                     nvlink: None,
                     spxconfig: None,
                     power_profile: None,
+                    uefi_settings_profile: None,
                 }),
                 metadata: Some(rpc::forge::Metadata {
                     name: "unavailable-vf-update".to_string(),
@@ -299,6 +301,7 @@ async fn test_implicit_instance_vfs_follow_sparse_hbn_inventory_on_create_and_up
                 nvlink: None,
                 spxconfig: None,
                 power_profile: None,
+                uefi_settings_profile: None,
             }),
             metadata: Some(rpc::forge::Metadata {
                 name: "implicit-vf-update".to_string(),
@@ -535,6 +538,7 @@ async fn test_bf4_cx9_topology_free_public_instance_paths_use_astra_static_inven
                 nvlink: None,
                 spxconfig: None,
                 power_profile: None,
+                uefi_settings_profile: None,
             }),
             metadata: Some(rpc::forge::Metadata {
                 name: "bf4-astra-static-vf-update".to_string(),
@@ -694,6 +698,7 @@ async fn test_bf4_astra_implicit_instance_vfs_use_intercept_topology_on_create_a
                 nvlink: None,
                 spxconfig: None,
                 power_profile: None,
+                uefi_settings_profile: None,
             }),
             metadata: Some(rpc::forge::Metadata {
                 name: "bf4-astra-implicit-vf-update".to_string(),
@@ -770,6 +775,7 @@ async fn test_public_instance_endpoints_reject_out_of_range_wire_vfs(
             nvlink: None,
             spxconfig: None,
             power_profile: None,
+            uefi_settings_profile: None,
         }
     };
     let metadata = |operation: &str, wire_vf_id| rpc::forge::Metadata {

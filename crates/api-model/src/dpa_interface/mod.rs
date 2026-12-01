@@ -956,6 +956,7 @@ mod tests {
             nvlink: InstanceNvLinkConfig::default(),
             spxconfig: InstanceSpxConfig { spx_attachments },
             power_profile: None,
+            uefi_settings_profile: None,
         };
         InstanceSnapshot {
             id: InstanceId::nil(),
@@ -967,6 +968,8 @@ mod tests {
             metadata: Metadata::default(),
             config,
             nic_firmware_snapshot: None,
+            uefi_settings: None,
+            uefi_settings_status: Default::default(),
             config_version: ConfigVersion::initial(),
             network_config_version: ConfigVersion::initial(),
             ib_config_version: ConfigVersion::initial(),

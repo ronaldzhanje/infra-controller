@@ -26,6 +26,7 @@ pub mod config;
 pub mod nic_firmware;
 pub mod snapshot;
 pub mod status;
+pub mod uefi_settings;
 
 #[derive(Clone, Debug, Default)]
 pub struct InstanceSearchFilter {

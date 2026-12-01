@@ -103,6 +103,7 @@ impl TryFrom<rpc::InstanceConfig> for InstanceConfig {
             nvlink,
             spxconfig,
             power_profile: config.power_profile,
+            uefi_settings_profile: config.uefi_settings_profile,
         })
     }
 }
@@ -158,6 +159,7 @@ impl TryFrom<InstanceConfig> for rpc::InstanceConfig {
             nvlink,
             spxconfig,
             power_profile: config.power_profile,
+            uefi_settings_profile: config.uefi_settings_profile,
         })
     }
 }
@@ -200,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn power_profile_round_trips() {
+    fn power_and_uefi_settings_profiles_round_trip() {
         let config = InstanceConfig {
             tenant: TenantConfig {
                 tenant_organization_id: TenantOrganizationId::try_from("TenantA".to_string())
@@ -221,12 +223,21 @@ mod tests {
             nvlink: InstanceNvLinkConfig::default(),
             spxconfig: InstanceSpxConfig::default(),
             power_profile: Some("balanced".to_string()),
+            uefi_settings_profile: Some("numa-2-zones".to_string()),
         };
 
         let rpc_config = rpc::InstanceConfig::try_from(config).unwrap();
         assert_eq!(rpc_config.power_profile.as_deref(), Some("balanced"));
+        assert_eq!(
+            rpc_config.uefi_settings_profile.as_deref(),
+            Some("numa-2-zones")
+        );
 
         let config = InstanceConfig::try_from(rpc_config).unwrap();
         assert_eq!(config.power_profile.as_deref(), Some("balanced"));
+        assert_eq!(
+            config.uefi_settings_profile.as_deref(),
+            Some("numa-2-zones")
+        );
     }
 }

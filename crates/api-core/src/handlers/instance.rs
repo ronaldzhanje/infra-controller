@@ -1555,6 +1555,11 @@ pub(crate) async fn update_instance_config(
         Some(profile) => Some(profile),
         None => initial_instance.config.power_profile.clone(),
     };
+    if config.uefi_settings_profile.is_none() {
+        config
+            .uefi_settings_profile
+            .clone_from(&initial_instance.config.uefi_settings_profile);
+    }
 
     if uses_deprecated_auto_without_config {
         let Some(auto_config) = initial_instance.config.network.auto_config else {

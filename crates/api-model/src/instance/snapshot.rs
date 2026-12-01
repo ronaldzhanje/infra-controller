@@ -34,6 +34,7 @@ use crate::instance::config::spx::InstanceSpxConfig;
 use crate::instance::config::tenant_config::TenantConfig;
 use crate::instance::nic_firmware::InstanceNicFirmwareSnapshot;
 use crate::instance::status::InstanceStatusObservations;
+use crate::instance::uefi_settings::{InstanceUefiSettings, InstanceUefiSettingsStatus};
 use crate::metadata::Metadata;
 use crate::os::{InlineIpxe, OperatingSystem, OperatingSystemVariant};
 use crate::tenant::TenantOrganizationId;
@@ -143,6 +144,11 @@ pub struct InstanceSnapshot {
     /// configuration. `None` means no snapshot was recorded, including legacy instances,
     /// or instance deletion cleared the selection context during release/cancellation.
     pub nic_firmware_snapshot: Option<InstanceNicFirmwareSnapshot>,
+    /// The UEFI settings the instance holds from allocation until its release
+    /// completes; `None` when it was created without a profile.
+    pub uefi_settings: Option<InstanceUefiSettings>,
+    /// What NICo last did with, and observed of, those settings.
+    pub uefi_settings_status: InstanceUefiSettingsStatus,
     /// Current version of all instance configurations except the networking related ones
     pub config_version: ConfigVersion,
 
@@ -212,6 +218,10 @@ pub struct InstanceSnapshotPgJson {
     spx_config_version: String,
     #[serde(default)]
     nic_firmware_snapshot: Option<InstanceNicFirmwareSnapshot>,
+    #[serde(default)]
+    uefi_settings: Option<InstanceUefiSettings>,
+    #[serde(default)]
+    uefi_settings_status: Option<InstanceUefiSettingsStatus>,
     config_version: String,
     phone_home_last_contact: Option<DateTime<Utc>>,
     use_custom_pxe_on_boot: bool,
@@ -271,6 +281,10 @@ pub fn from_pg_json_and_os(
         network_security_group_id: value.network_security_group_id,
         extension_services: value.extension_services_config,
         power_profile: value.power_profile,
+        uefi_settings_profile: value
+            .uefi_settings
+            .as_ref()
+            .map(|settings| settings.profile.clone()),
     };
 
     Ok(InstanceSnapshot {
@@ -286,6 +300,8 @@ pub fn from_pg_json_and_os(
         metadata,
         config,
         nic_firmware_snapshot: value.nic_firmware_snapshot,
+        uefi_settings: value.uefi_settings,
+        uefi_settings_status: value.uefi_settings_status.unwrap_or_default(),
         config_version: value.config_version.parse().map_err(|e| {
             sqlx::error::Error::ColumnDecode {
                 index: "config_version".to_string(),
@@ -398,6 +414,10 @@ impl TryFrom<InstanceSnapshotPgJson> for InstanceSnapshot {
             extension_services: value.extension_services_config,
             spxconfig: value.spx_config,
             power_profile: value.power_profile,
+            uefi_settings_profile: value
+                .uefi_settings
+                .as_ref()
+                .map(|settings| settings.profile.clone()),
         };
 
         Ok(InstanceSnapshot {
@@ -412,6 +432,8 @@ impl TryFrom<InstanceSnapshotPgJson> for InstanceSnapshot {
             metadata,
             config,
             nic_firmware_snapshot: value.nic_firmware_snapshot,
+            uefi_settings: value.uefi_settings,
+            uefi_settings_status: value.uefi_settings_status.unwrap_or_default(),
             config_version: value.config_version.parse().map_err(|e| {
                 sqlx::error::Error::ColumnDecode {
                     index: "config_version".to_string(),
@@ -552,6 +574,8 @@ mod tests {
             spx_config: InstanceSpxConfig::default(),
             spx_config_version: version.clone(),
             nic_firmware_snapshot: None,
+            uefi_settings: None,
+            uefi_settings_status: None,
             config_version: version.clone(),
             phone_home_last_contact: None,
             use_custom_pxe_on_boot: false,
@@ -709,6 +733,60 @@ mod tests {
                 (ordinary.nic_firmware_snapshot, merged.nic_firmware_snapshot)
             },
         );
+    }
+
+    #[test]
+    fn held_uefi_settings_name_the_profile_on_both_load_paths() {
+        let held: crate::instance::uefi_settings::InstanceUefiSettings =
+            serde_json::from_value(serde_json::json!({
+                "hardware_class": "lenovo_thinksystem-sr670",
+                "baseline_version": ConfigVersion::initial(),
+                "baseline": {"attributes": {"Processors_SNC": "Disabled"}},
+                "profile": "numa-2-zones",
+                "profile_version": ConfigVersion::initial(),
+                "profile_settings": {"settings": {"numa_zones_per_socket": 2}},
+                "attributes": {"Processors_SNC": "SNC2"},
+            }))
+            .expect("held settings");
+        let load = |held: Option<crate::instance::uefi_settings::InstanceUefiSettings>,
+                    omit: bool| {
+            let mut row = minimal_pg_json();
+            row.os_ipxe_script = "#!ipxe".to_string();
+            row.uefi_settings = held;
+            let mut json = serde_json::to_value(row).expect("serialize instance row");
+            if omit {
+                let fields = json.as_object_mut().expect("instance row is an object");
+                fields.remove("uefi_settings");
+                fields.remove("uefi_settings_status");
+            }
+            let ordinary = InstanceSnapshot::try_from(
+                serde_json::from_value::<InstanceSnapshotPgJson>(json.clone()).expect("row"),
+            )
+            .expect("load ordinary snapshot");
+            let merged = from_pg_json_and_os(
+                serde_json::from_value(json).expect("row"),
+                ordinary.config.os.clone(),
+            )
+            .expect("load snapshot with merged OS");
+            (ordinary, merged)
+        };
+
+        let (ordinary, merged) = load(Some(held.clone()), false);
+        for snapshot in [&ordinary, &merged] {
+            assert_eq!(
+                snapshot.config.uefi_settings_profile.as_deref(),
+                Some("numa-2-zones")
+            );
+            assert_eq!(snapshot.uefi_settings.as_ref(), Some(&held));
+            assert_eq!(
+                snapshot.uefi_settings_status,
+                crate::instance::uefi_settings::InstanceUefiSettingsStatus::default()
+            );
+        }
+        for (ordinary, merged) in [load(None, false), load(None, true)] {
+            assert!(ordinary.config.uefi_settings_profile.is_none());
+            assert!(merged.uefi_settings.is_none());
+        }
     }
 
     /// Verifies snapshots written before service interfaces or VPC-local

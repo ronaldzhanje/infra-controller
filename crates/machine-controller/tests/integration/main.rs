@@ -37,3 +37,4 @@ mod reboot_verification;
 mod spdm;
 mod task_progress;
 mod uefi_settings_baseline;
+mod uefi_settings_instance;

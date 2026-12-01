@@ -368,6 +368,7 @@ fn scout_test_allocation_request(
             nvlink: None,
             spxconfig: None,
             power_profile: None,
+            uefi_settings_profile: None,
         }),
         metadata: None,
         allow_unhealthy_machine: false,
@@ -404,6 +405,7 @@ async fn allocated_host_for_secure_discovery(
             nvlink: None,
             spxconfig: None,
             power_profile: None,
+            uefi_settings_profile: None,
         })
         .build()
         .await;

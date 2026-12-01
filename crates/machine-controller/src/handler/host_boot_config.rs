@@ -229,6 +229,7 @@ pub(super) async fn check_host_boot_config(
     let decision =
         with_baseline_drift(decide_host_boot_config(inspection), baseline_drift.as_ref());
     uefi_settings::record_drift(ctx, mh_snapshot, baseline_drift.as_ref());
+    uefi_settings::record_instance_drift(ctx, mh_snapshot, baseline_drift.as_ref());
     let vendor = mh_snapshot.host_snapshot.bmc_vendor();
 
     match &decision {
@@ -298,6 +299,14 @@ pub(super) async fn run_host_boot_config_stage(
                 | BiosConfigOutcome::WaitingForReboot(reason) => {
                     Ok(HostBootConfigOutcome::Wait(reason))
                 }
+                BiosConfigOutcome::ProfileRefused(failure) => {
+                    let max_retries = ctx
+                        .services
+                        .site_config
+                        .machine_state_controller
+                        .max_bios_config_retries;
+                    Ok(refused_profile_outcome(retry_count, max_retries, failure))
+                }
             }
         }
         HostBootConfigStage::WaitingForBiosJob { bios_config_info } => {
@@ -339,6 +348,7 @@ pub(super) async fn run_host_boot_config_stage(
             {
                 PollingBiosSetupOutcome::Verified { baseline_drift } => {
                     uefi_settings::record_drift(ctx, mh_snapshot, baseline_drift.as_ref());
+                    uefi_settings::record_instance_drift(ctx, mh_snapshot, baseline_drift.as_ref());
                     if should_skip_boot_order_remediation(mh_snapshot) {
                         Ok(HostBootConfigOutcome::Complete)
                     } else {
@@ -348,6 +358,11 @@ pub(super) async fn run_host_boot_config_stage(
                             },
                         ))
                     }
+                }
+                PollingBiosSetupOutcome::NextPass { retry_count } => {
+                    Ok(HostBootConfigOutcome::Continue(
+                        HostBootConfigStage::ConfigureBios { retry_count },
+                    ))
                 }
                 PollingBiosSetupOutcome::Wait(reason) => Ok(HostBootConfigOutcome::Wait(reason)),
                 PollingBiosSetupOutcome::EnterRecovery(bios_config_info) => {
@@ -403,6 +418,19 @@ pub(super) async fn run_host_boot_config_stage(
                 | SetBootOrderOutcome::Wait(reason) => Ok(HostBootConfigOutcome::Wait(reason)),
             }
         }
+    }
+}
+
+fn refused_profile_outcome(
+    retry_count: u32,
+    max_retries: u32,
+    failure: String,
+) -> HostBootConfigOutcome {
+    match next_boot_config_retry_count(retry_count, max_retries) {
+        Some(retry_count) => {
+            HostBootConfigOutcome::Continue(HostBootConfigStage::ConfigureBios { retry_count })
+        }
+        None => HostBootConfigOutcome::Failed { failure },
     }
 }
 
@@ -734,9 +762,10 @@ mod tests {
 
     #[test]
     fn baseline_drift_on_a_free_host_needs_a_bios_write() {
-        let drift = |mismatched: usize, unreported: usize| BaselineDrift {
+        let drift_on = |fixable: bool, mismatched: usize, unreported: usize| BaselineDrift {
             hardware_class: "lenovo_thinksystem-sr675-v3".to_string(),
             version: config_version::ConfigVersion::initial(),
+            profile: None,
             mismatched: (0..mismatched)
                 .map(|index| bmc_platform::BiosDiff {
                     key: format!("S{index}"),
@@ -744,9 +773,25 @@ mod tests {
                     actual: Some(serde_json::json!(0)),
                 })
                 .collect(),
-            unreported: (0..unreported).map(|index| format!("U{index}")).collect(),
+            unreported: (0..unreported)
+                .map(|index| bmc_platform::BiosDiff {
+                    key: format!("U{index}"),
+                    expected: serde_json::json!(1),
+                    actual: None,
+                })
+                .collect(),
             unwritten: None,
+            fixable,
         };
+        let drift = |mismatched, unreported| drift_on(true, mismatched, unreported);
+        assert_eq!(
+            with_baseline_drift(
+                HostBootConfigDecision::Complete,
+                Some(&drift_on(false, 2, 0))
+            ),
+            HostBootConfigDecision::Complete,
+            "drift from the copy a tenant's instance holds is never written"
+        );
         value_scenarios!(
             run = |(decision, drift): (HostBootConfigDecision, Option<BaselineDrift>)| {
                 with_baseline_drift(decision, drift.as_ref())
@@ -759,6 +804,20 @@ mod tests {
                 (HostBootConfigDecision::Complete, Some(drift(0, 1))) => HostBootConfigDecision::Complete,
                 (HostBootConfigDecision::SetBootOrder, None) => HostBootConfigDecision::SetBootOrder,
                 (HostBootConfigDecision::Complete, None) => HostBootConfigDecision::Complete,
+            }
+        );
+    }
+
+    #[test]
+    fn a_refused_profile_is_written_again_then_fails_the_instance() {
+        assert_eq!(
+            refused_profile_outcome(0, 3, "refused".to_string()),
+            HostBootConfigOutcome::Continue(HostBootConfigStage::ConfigureBios { retry_count: 1 })
+        );
+        assert_eq!(
+            refused_profile_outcome(3, 3, "refused".to_string()),
+            HostBootConfigOutcome::Failed {
+                failure: "refused".to_string()
             }
         );
     }

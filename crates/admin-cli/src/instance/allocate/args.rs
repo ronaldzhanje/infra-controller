@@ -193,6 +193,13 @@ pub(crate) struct Args {
         long_help = "Request an extension service on each instance. Pass a JSON object with service_id, version, and optional service_vpc_ids. Repeat with a different service ID for each selection. Use the exact version from extension-service show (stable V1 for DPF Helm). Supply one VPC UUID in service_vpc_ids for a service with a registered interface. For other services, omit service_vpc_ids or supply an empty array. Core may return FAILED_PRECONDITION if service networking is unavailable. Sequential allocation can create some instances before the command exits with an error. Check which instances were created before retrying."
     )]
     pub(crate) extension_services: Vec<InstanceDpuExtensionServiceConfig>,
+
+    #[clap(
+        long,
+        value_name = "PROFILE",
+        help = "UEFI settings profile NICo writes before the tenant's first boot"
+    )]
+    pub(crate) uefi_settings_profile: Option<String>,
 }
 
 impl Args {
@@ -246,6 +253,24 @@ mod tests {
     use carbide_test_support::scenarios;
 
     use super::*;
+
+    #[test]
+    fn a_uefi_settings_profile_is_picked_by_name() {
+        let parse = |argv: &[&str]| {
+            Args::try_parse_from(
+                ["allocate", "--prefix-name=eth0", "--subnet=tenant-subnet"]
+                    .into_iter()
+                    .chain(argv.iter().copied()),
+            )
+            .unwrap()
+            .uefi_settings_profile
+        };
+        assert_eq!(
+            parse(&["--uefi-settings-profile", "numa-2-zones"]).as_deref(),
+            Some("numa-2-zones")
+        );
+        assert_eq!(parse(&[]), None);
+    }
 
     #[test]
     fn ipv6_options_require_matching_interfaces_and_prefixes() {

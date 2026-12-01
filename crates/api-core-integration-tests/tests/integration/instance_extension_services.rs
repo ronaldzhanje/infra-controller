@@ -102,6 +102,7 @@ async fn test_allocate_instance_with_extension_services(
             }],
         }),
         power_profile: None,
+        uefi_settings_profile: None,
     };
 
     let tinstance = mh
@@ -181,6 +182,7 @@ async fn test_allocate_instance_with_extension_services_rejected_on_dpf_host(
                     }],
                 }),
                 power_profile: None,
+                uefi_settings_profile: None,
             }),
             instance_id: None,
             instance_type_id: None,
@@ -258,6 +260,7 @@ async fn test_allocate_instance_with_duplicate_extension_services(
                     ],
                 }),
                 power_profile: None,
+                uefi_settings_profile: None,
             }),
             instance_id: None,
             instance_type_id: None,
@@ -332,6 +335,7 @@ async fn test_update_instance_with_extension_services(
             }],
         }),
         power_profile: None,
+        uefi_settings_profile: None,
     };
 
     let tinstance = mh
@@ -387,6 +391,7 @@ async fn test_update_instance_with_extension_services(
                         ],
                     }),
                     power_profile: None,
+                    uefi_settings_profile: None,
                 }),
                 instance_id: Some(instance_id),
                 metadata: Some(rpc::forge::Metadata {
@@ -433,6 +438,7 @@ async fn test_update_instance_with_extension_services(
             ],
         }),
         power_profile: None,
+        uefi_settings_profile: None,
     };
     let instance = env
         .harness
@@ -543,6 +549,7 @@ async fn test_update_instance_with_extension_services(
             service_configs: vec![],
         }),
         power_profile: None,
+        uefi_settings_profile: None,
     };
     let instance = env
         .harness
@@ -644,6 +651,7 @@ async fn test_update_instance_with_extension_services(
                         }],
                     }),
                     power_profile: None,
+                    uefi_settings_profile: None,
                 }),
                 instance_id: Some(instance_id),
                 metadata: Some(rpc::forge::Metadata {
@@ -729,6 +737,7 @@ async fn test_update_instance_with_extension_services(
             }],
         }),
         power_profile: None,
+        uefi_settings_profile: None,
     };
     let instance = env
         .harness
@@ -775,6 +784,7 @@ async fn test_update_instance_with_extension_services(
                         }],
                     }),
                     power_profile: None,
+                    uefi_settings_profile: None,
                 }),
                 instance_id: Some(instance_id),
                 metadata: Some(rpc::forge::Metadata {
@@ -853,6 +863,7 @@ async fn test_update_instance_with_extension_services(
                         }],
                     }),
                     power_profile: None,
+                    uefi_settings_profile: None,
                 }),
                 instance_id: Some(instance_id),
                 metadata: Some(rpc::forge::Metadata {
@@ -930,6 +941,7 @@ async fn test_attach_extension_service_rejected_on_dpf_host(
                     }],
                 }),
                 power_profile: None,
+                uefi_settings_profile: None,
             }),
             metadata: Some(rpc::Metadata {
                 name: "dpf-extension-service".to_string(),
@@ -986,6 +998,7 @@ async fn test_extension_services_status_observation(
             }],
         }),
         power_profile: None,
+        uefi_settings_profile: None,
     };
 
     let tinstance = mh

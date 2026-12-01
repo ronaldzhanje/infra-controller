@@ -25,7 +25,7 @@ use carbide_instrument::{Event, Instrumentation, LabelValue};
 use carbide_redfish::nv_redfish::RedfishBmc;
 use carbide_uuid::machine::HostMachineId;
 use config_version::ConfigVersion;
-use model::site_explorer::ServiceRoot;
+use model::site_explorer::{ExploredEndpoint, ServiceRoot};
 use model::uefi_settings::{
     DeleteUefiSettingsBaseline, NewUefiSettingsBaseline, UefiSettingsBaseline,
     UefiSettingsDocument, UpdateUefiSettingsBaseline, unresolved_drivers_reason,
@@ -411,51 +411,61 @@ pub(crate) async fn class_endpoints(
     txn: &mut sqlx::PgConnection,
     hardware_class: &str,
 ) -> Result<Vec<ClassEndpoint>, CarbideError> {
-    let rules = api
-        .runtime_config
-        .driver_rules()
-        .map_err(|error| CarbideError::internal(error.to_string()))?;
     let mut endpoints = Vec::new();
     for endpoint in
         db::explored_endpoints::find_by_hardware_class(&mut *txn, hardware_class).await?
     {
-        let Some(service_root) = &endpoint.report.service_root else {
-            continue;
-        };
-        let unresolved = |capabilities: Vec<Capability>, cause: String| {
-            unresolved_class_drivers(
-                hardware_class,
-                endpoint.address,
-                service_root,
-                capabilities,
-                &cause,
-            )
-        };
-        let identity = bmc_runtime::platform_identity(&endpoint.report);
-        let selection = Drivers::select(&rules, &identity)
-            .map_err(|error| unresolved(vec![selection_capability(&error)], error.to_string()))?;
-        let drivers = SelectedDrivers::<RedfishBmc>::resolve(&selection.drivers);
-        let fixed = drivers
-            .fixed_bios_attributes()
-            .map_err(|unresolved_drivers| {
-                unresolved(
-                    unresolved_drivers.capabilities().collect(),
-                    unresolved_drivers.to_string(),
-                )
-            })?;
-        let mappings = match drivers.bios() {
-            Ok(bios) => Some(bios.setting_mappings()),
-            Err(CatalogError::Unsupported { .. }) => None,
-            Err(error) => return Err(unresolved(vec![Capability::Bios], error.to_string())),
-        };
-        endpoints.push(ClassEndpoint {
-            address: endpoint.address,
-            bios: selection.drivers.get(Capability::Bios).clone(),
-            mappings,
-            fixed,
-        });
+        endpoints.extend(endpoint_drivers(api, hardware_class, &endpoint)?);
     }
     Ok(endpoints)
+}
+
+/// What the drivers NICo selects for `endpoint` do with UEFI settings;
+/// `None` when the endpoint reports no service root.
+pub(crate) fn endpoint_drivers(
+    api: &Api,
+    hardware_class: &str,
+    endpoint: &ExploredEndpoint,
+) -> Result<Option<ClassEndpoint>, CarbideError> {
+    let rules = api
+        .runtime_config
+        .driver_rules()
+        .map_err(|error| CarbideError::internal(error.to_string()))?;
+    let Some(service_root) = &endpoint.report.service_root else {
+        return Ok(None);
+    };
+    let unresolved = |capabilities: Vec<Capability>, cause: String| {
+        unresolved_class_drivers(
+            hardware_class,
+            endpoint.address,
+            service_root,
+            capabilities,
+            &cause,
+        )
+    };
+    let identity = bmc_runtime::platform_identity(&endpoint.report);
+    let selection = Drivers::select(&rules, &identity)
+        .map_err(|error| unresolved(vec![selection_capability(&error)], error.to_string()))?;
+    let drivers = SelectedDrivers::<RedfishBmc>::resolve(&selection.drivers);
+    let fixed = drivers
+        .fixed_bios_attributes()
+        .map_err(|unresolved_drivers| {
+            unresolved(
+                unresolved_drivers.capabilities().collect(),
+                unresolved_drivers.to_string(),
+            )
+        })?;
+    let mappings = match drivers.bios() {
+        Ok(bios) => Some(bios.setting_mappings()),
+        Err(CatalogError::Unsupported { .. }) => None,
+        Err(error) => return Err(unresolved(vec![Capability::Bios], error.to_string())),
+    };
+    Ok(Some(ClassEndpoint {
+        address: endpoint.address,
+        bios: selection.drivers.get(Capability::Bios).clone(),
+        mappings,
+        fixed,
+    }))
 }
 
 fn unresolved_class_drivers(

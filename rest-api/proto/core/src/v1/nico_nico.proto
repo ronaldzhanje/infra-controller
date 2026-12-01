@@ -4228,6 +4228,11 @@ message InstanceConfig {
 
   reserved 27;  // was: optional string dhcp_option_set_id
   reserved "dhcp_option_set_id";
+
+  // UEFI settings profile NICo writes before the tenant's first boot. Set at
+  // creation only. In an InstanceConfigUpdateRequest, omission keeps the
+  // current profile, and any other value must name it.
+  optional string uefi_settings_profile = 28;
 }
 
 // Desired network configuration for an instance
@@ -4388,8 +4393,8 @@ message InstanceConfigUpdateRequest {
   optional string if_version_match = 2;
 
   // Complete desired configuration replacing the current configuration. With
-  // the exception of power_profile (whose compatibility semantics are
-  // documented on that field), the server does not merge omitted fields.
+  // the exception of power_profile and uefi_settings_profile (whose semantics
+  // are documented on those fields), the server does not merge omitted fields.
   // Read-modify-write clients must preserve fields and oneof variants they do
   // not intend to change.
   // Allocation-time NIC firmware requirements are stored separately and are not
@@ -4433,6 +4438,50 @@ message InstanceStatus {
   InstanceNVLinkStatus nvlink = 103;
 
   InstanceSpxStatus spx_status = 104;
+
+  // The UEFI settings the instance holds, when it was created with a profile.
+  optional InstanceUefiSettingsStatus uefi_settings = 105;
+}
+
+// How far NICo got writing an instance's UEFI settings profile before handover.
+enum InstanceUefiSettingsPhase {
+  INSTANCE_UEFI_SETTINGS_PHASE_UNSPECIFIED = 0;
+  // NICo has not checked the host yet.
+  INSTANCE_UEFI_SETTINGS_PHASE_PENDING = 1;
+  // NICo is writing the profile.
+  INSTANCE_UEFI_SETTINGS_PHASE_APPLYING = 2;
+  // The host had the profile before the tenant's first boot.
+  INSTANCE_UEFI_SETTINGS_PHASE_APPLIED = 3;
+  // NICo could not write the profile, and the instance failed.
+  INSTANCE_UEFI_SETTINGS_PHASE_FAILED = 4;
+}
+
+// The UEFI settings an instance holds from allocation until its release
+// completes, and how its host compares with them.
+message InstanceUefiSettingsStatus {
+  string profile = 1;
+  string profile_version = 2;
+  string hardware_class = 3;
+  string baseline_version = 4;
+  InstanceUefiSettingsPhase phase = 5;
+  // Each setting the BMC last reported with a value other than the one the
+  // instance holds.
+  repeated InstanceUefiSettingDrift drift = 6;
+  // When NICo last recorded a change in the drift.
+  optional google.protobuf.Timestamp observed_at = 7;
+  // Why the profile could not be written, when the phase is FAILED.
+  optional string failure = 8;
+}
+
+// One UEFI setting whose reported value differs from the instance's.
+message InstanceUefiSettingDrift {
+  // The vendor attribute name.
+  string attribute = 1;
+  // The value the instance holds, as JSON.
+  string expected = 2;
+  // The value the BMC reports, as JSON; absent when the BMC does not report
+  // the attribute.
+  optional string actual = 3;
 }
 
 message InstanceSpxStatus {

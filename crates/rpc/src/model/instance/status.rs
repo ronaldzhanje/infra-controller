@@ -56,6 +56,7 @@ impl TryFrom<InstanceStatus> for rpc::InstanceStatus {
             spx_status: Some(status.spx_status.try_into()?),
             configs_synced: rpc::SyncState::try_from(status.configs_synced)? as i32,
             update: status.reprovision_request.map(|request| request.into()),
+            uefi_settings: status.uefi_settings.map(Into::into),
         })
     }
 }
@@ -200,6 +201,7 @@ pub fn instance_status_from_config_and_observation(
         spx_status,
         configs_synced,
         reprovision_request,
+        uefi_settings: None,
     })
 }
 
@@ -258,6 +260,7 @@ mod tests {
             nvlink: InstanceNvLinkConfig::default(),
             spxconfig: InstanceSpxConfig::default(),
             power_profile: None,
+            uefi_settings_profile: None,
         }
     }
 

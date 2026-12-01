@@ -19,7 +19,7 @@
 //! work they start, and PollingBiosSetup escalation.
 
 use bmc_backend::{BackendBmc, idrac_job};
-use bmc_platform::{OperationStatus, PlatformError, PowerState, ResetType, VendorJobId};
+use bmc_platform::{BiosDiff, OperationStatus, PlatformError, PowerState, ResetType, VendorJobId};
 use carbide_redfish::boot_interface::BootInterfaceTarget;
 use carbide_redfish::state_handler::state_handler_platform_error as platform_error;
 use chrono::Utc;
@@ -32,7 +32,7 @@ use state_controller::state_handler::{
     StateHandlerContext, StateHandlerError, StateHandlerOutcome,
 };
 
-use super::uefi_settings::{self, BaselineDrift};
+use super::uefi_settings::{self, BaselineDrift, HeldProfile};
 use super::{
     ReachabilityParams, RebootStatus, handler_host_power_control, trigger_reboot_if_needed,
 };
@@ -46,6 +46,9 @@ pub(super) enum BiosConfigOutcome {
     WaitingForBmc(String),
     WaitingForReboot(String),
     Applied(BiosConfigInfo),
+    /// The BMC refused the write of the UEFI settings profile NICo applies
+    /// before handover, for this reason.
+    ProfileRefused(String),
 }
 
 /// Outcome of advancing the BIOS config job state machine (Dell: wait for BIOS PATCH job before boot order).
@@ -68,6 +71,10 @@ pub(super) enum BiosConfigJobAdvanceOutcome {
 pub(super) enum PollingBiosSetupOutcome {
     Verified {
         baseline_drift: Option<BaselineDrift>,
+    },
+    /// The profile settings did not take effect; write them again.
+    NextPass {
+        retry_count: u32,
     },
     Wait(String),
     EnterRecovery(BiosConfigInfo),
@@ -121,6 +128,18 @@ pub(super) async fn configure_host_bios(
         baseline.as_ref().map(|baseline| &baseline.baseline),
     )
     .await;
+    if let Err(error) = &applied
+        && let Some(failure) =
+            uefi_settings::refused_profile(baseline.as_ref(), error, retry_count + 1)
+    {
+        tracing::warn!(
+            machine_id = %mh_snapshot.host_snapshot.id,
+            %error,
+            retry_count,
+            "the BMC refused the UEFI settings profile"
+        );
+        return Ok(BiosConfigOutcome::ProfileRefused(failure));
+    }
     let outcome = match applied {
         Err(e) if bmc_unavailable(&e) => {
             tracing::warn!(
@@ -193,6 +212,18 @@ pub(super) async fn configure_host_bios(
 pub(super) struct PlatformSettingsCheck {
     pub(super) in_effect: bool,
     pub(super) baseline_drift: Option<BaselineDrift>,
+    /// The profile NICo is writing before handover, when some of its
+    /// settings are not yet in effect.
+    pub(super) profile_pending: Option<ProfilePending>,
+}
+
+/// Profile settings the BIOS does not yet report with their values.
+#[derive(Debug)]
+pub(super) struct ProfilePending {
+    pub(super) profile: HeldProfile,
+    pub(super) differences: Vec<BiosDiff>,
+    /// Whether every other platform setting is in effect.
+    pub(super) only_profile: bool,
 }
 
 async fn check_platform_settings(
@@ -216,6 +247,15 @@ async fn check_platform_settings(
             &inspection.baseline_differences,
             inspection.unresolved_drivers.as_deref(),
         ),
+        profile_pending: baseline
+            .as_ref()
+            .and_then(|baseline| baseline.profile.clone())
+            .filter(|_| !inspection.enforced_differences.is_empty())
+            .map(|profile| ProfilePending {
+                profile,
+                differences: inspection.enforced_differences,
+                only_profile: inspection.others_in_effect,
+            }),
     }))
 }
 
@@ -493,19 +533,39 @@ pub(super) async fn advance_polling_bios_setup(
         Ok(PlatformSettingsCheck {
             in_effect: true,
             baseline_drift,
+            ..
         }) => {
             tracing::info!("BIOS setup verified successfully");
             Ok(PollingBiosSetupOutcome::Verified { baseline_drift })
         }
         Ok(PlatformSettingsCheck {
-            in_effect: false, ..
+            in_effect: false,
+            profile_pending: Some(pending),
+            ..
+        }) if pending.only_profile
+            && stuck_for > machine_controller_config.polling_bios_setup_stuck_threshold =>
+        {
+            Ok(next_profile_pass(
+                machine_controller_config,
+                retry_count,
+                &pending,
+            ))
+        }
+        Ok(PlatformSettingsCheck {
+            in_effect: false,
+            profile_pending,
+            ..
         }) => {
             if let Some(outcome) = escalate_stuck_polling_bios_setup(
                 machine_controller_config,
                 retry_count,
                 stuck_for,
             )? {
-                return Ok(outcome);
+                return Ok(with_profile_failure(
+                    outcome,
+                    profile_pending.as_ref(),
+                    retry_count + 1,
+                ));
             }
             Ok(PollingBiosSetupOutcome::Wait(format!(
                 "Polling BIOS setup status, waiting for settings to be applied (retry_count={retry_count})"
@@ -520,6 +580,50 @@ pub(super) async fn advance_polling_bios_setup(
                 "Failed to check BIOS setup status: {e}. Will retry."
             )))
         }
+    }
+}
+
+fn with_profile_failure(
+    outcome: PollingBiosSetupOutcome,
+    pending: Option<&ProfilePending>,
+    passes: u32,
+) -> PollingBiosSetupOutcome {
+    match (outcome, pending) {
+        (PollingBiosSetupOutcome::Failed { failure }, Some(pending)) => {
+            PollingBiosSetupOutcome::Failed {
+                failure: format!(
+                    "{}; {failure}",
+                    uefi_settings::profile_failure(&pending.profile, &pending.differences, passes)
+                ),
+            }
+        }
+        (outcome, _) => outcome,
+    }
+}
+
+fn next_profile_pass(
+    machine_controller_config: &MachineStateControllerConfig,
+    retry_count: u32,
+    pending: &ProfilePending,
+) -> PollingBiosSetupOutcome {
+    if retry_count < machine_controller_config.max_bios_config_retries {
+        tracing::warn!(
+            retry_count,
+            profile = %pending.profile.name,
+            profile_version = %pending.profile.version,
+            pending = pending.differences.len(),
+            "UEFI settings profile did not take effect; writing it again"
+        );
+        return PollingBiosSetupOutcome::NextPass {
+            retry_count: retry_count + 1,
+        };
+    }
+    PollingBiosSetupOutcome::Failed {
+        failure: uefi_settings::profile_failure(
+            &pending.profile,
+            &pending.differences,
+            retry_count + 1,
+        ),
     }
 }
 
@@ -638,6 +742,81 @@ mod tests {
         .expect("expected Failed outcome");
 
         assert!(matches!(result, PollingBiosSetupOutcome::Failed { .. }));
+    }
+
+    #[test]
+    fn a_profile_that_does_not_take_is_written_again_then_fails() {
+        let machine_controller_config = MachineStateControllerConfig::default();
+        let pending = ProfilePending {
+            profile: HeldProfile {
+                name: "numa-2-zones".to_string(),
+                version: config_version::ConfigVersion::initial(),
+            },
+            differences: vec![BiosDiff {
+                key: "Processors_SNC".to_string(),
+                expected: serde_json::json!("SNC2"),
+                actual: Some(serde_json::json!("Disabled")),
+            }],
+            only_profile: true,
+        };
+        assert!(matches!(
+            next_profile_pass(&machine_controller_config, 0, &pending),
+            PollingBiosSetupOutcome::NextPass { retry_count: 1 }
+        ));
+        let PollingBiosSetupOutcome::Failed { failure } = next_profile_pass(
+            &machine_controller_config,
+            machine_controller_config.max_bios_config_retries,
+            &pending,
+        ) else {
+            panic!("the last pass fails");
+        };
+        assert!(
+            failure.contains(&format!(
+                "did not take effect after {} passes: Processors_SNC expected \"SNC2\", BMC \
+                 reports \"Disabled\"",
+                machine_controller_config.max_bios_config_retries + 1
+            )),
+            "{failure}"
+        );
+    }
+
+    #[test]
+    fn exhausted_recovery_while_applying_a_profile_names_its_settings() {
+        let pending = ProfilePending {
+            profile: HeldProfile {
+                name: "numa-2-zones".to_string(),
+                version: config_version::ConfigVersion::initial(),
+            },
+            differences: vec![BiosDiff {
+                key: "Processors_SNC".to_string(),
+                expected: serde_json::json!("SNC2"),
+                actual: Some(serde_json::json!("Disabled")),
+            }],
+            only_profile: false,
+        };
+        let failed = || PollingBiosSetupOutcome::Failed {
+            failure: "PollingBiosSetup stuck".to_string(),
+        };
+        let PollingBiosSetupOutcome::Failed { failure } =
+            with_profile_failure(failed(), Some(&pending), 4)
+        else {
+            panic!("still a failure");
+        };
+        assert!(
+            failure.starts_with("UEFI settings profile numa-2-zones "),
+            "{failure}"
+        );
+        assert!(
+            failure.ends_with(
+                "did not take effect after 4 passes: Processors_SNC expected \"SNC2\", BMC \
+                 reports \"Disabled\"; PollingBiosSetup stuck"
+            ),
+            "{failure}"
+        );
+        assert!(matches!(
+            with_profile_failure(failed(), None, 4),
+            PollingBiosSetupOutcome::Failed { failure } if failure == "PollingBiosSetup stuck"
+        ));
     }
 
     #[test]

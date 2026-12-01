@@ -17,6 +17,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use config_version::ConfigVersion;
+use model::instance::uefi_settings::{InstanceUefiSettingsPhase, InstanceUefiSettingsReport};
 use model::uefi_settings::{
     CommonUefiSettings, DeleteUefiSettingsBaseline, DeleteUefiSettingsProfile,
     NewUefiSettingsBaseline, NewUefiSettingsProfile, UefiSettingsBaseline, UefiSettingsDocument,
@@ -163,6 +164,41 @@ impl From<UefiSettingsProfile> for rpc::forge::UefiSettingsProfile {
     }
 }
 
+impl From<InstanceUefiSettingsPhase> for rpc::forge::InstanceUefiSettingsPhase {
+    fn from(value: InstanceUefiSettingsPhase) -> Self {
+        match value {
+            InstanceUefiSettingsPhase::Pending => Self::Pending,
+            InstanceUefiSettingsPhase::Applying => Self::Applying,
+            InstanceUefiSettingsPhase::Applied => Self::Applied,
+            InstanceUefiSettingsPhase::Failed => Self::Failed,
+        }
+    }
+}
+
+impl From<InstanceUefiSettingsReport> for rpc::forge::InstanceUefiSettingsStatus {
+    fn from(value: InstanceUefiSettingsReport) -> Self {
+        let InstanceUefiSettingsReport { settings, status } = value;
+        Self {
+            profile: settings.profile,
+            profile_version: settings.profile_version.to_string(),
+            hardware_class: settings.hardware_class,
+            baseline_version: settings.baseline_version.to_string(),
+            phase: rpc::forge::InstanceUefiSettingsPhase::from(status.phase).into(),
+            drift: status
+                .drift
+                .into_iter()
+                .map(|drift| rpc::forge::InstanceUefiSettingDrift {
+                    attribute: drift.attribute,
+                    expected: drift.expected.to_string(),
+                    actual: drift.actual.map(|actual| actual.to_string()),
+                })
+                .collect(),
+            observed_at: status.observed_at.map(Into::into),
+            failure: status.failure,
+        }
+    }
+}
+
 impl TryFrom<rpc::forge::CreateUefiSettingsProfileRequest> for NewUefiSettingsProfile {
     type Error = RpcDataConversionError;
 
@@ -242,6 +278,70 @@ mod tests {
 
     fn value(kind: Kind) -> prost_types::Value {
         prost_types::Value { kind: Some(kind) }
+    }
+
+    #[test]
+    fn an_instance_reports_its_profile_version_and_drift_per_setting() {
+        use model::instance::uefi_settings::{
+            InstanceUefiSettings, InstanceUefiSettingsStatus, UefiSettingDrift,
+        };
+
+        let version = ConfigVersion::initial();
+        let report = InstanceUefiSettingsReport {
+            settings: InstanceUefiSettings {
+                hardware_class: "lenovo_thinksystem-sr670".to_string(),
+                baseline_version: version,
+                baseline: UefiSettingsDocument {
+                    attributes: BTreeMap::from([("Processors_SNC".to_string(), json!("Disabled"))]),
+                },
+                profile: "numa-2-zones".to_string(),
+                profile_version: version,
+                profile_settings: CommonUefiSettings {
+                    settings: BTreeMap::from([("numa_zones_per_socket".to_string(), json!(2))]),
+                },
+                attributes: BTreeMap::from([("Processors_SNC".to_string(), json!("SNC2"))]),
+            },
+            status: InstanceUefiSettingsStatus {
+                phase: InstanceUefiSettingsPhase::Applied,
+                drift: vec![
+                    UefiSettingDrift {
+                        attribute: "Processors_SNC".to_string(),
+                        expected: json!("SNC2"),
+                        actual: Some(json!("Disabled")),
+                    },
+                    UefiSettingDrift {
+                        attribute: "Missing".to_string(),
+                        expected: json!(true),
+                        actual: None,
+                    },
+                ],
+                observed_at: None,
+                failure: None,
+            },
+        };
+        let status = rpc::forge::InstanceUefiSettingsStatus::from(report);
+        assert_eq!(status.profile, "numa-2-zones");
+        assert_eq!(status.profile_version, version.to_string());
+        assert_eq!(status.baseline_version, version.to_string());
+        assert_eq!(
+            status.phase(),
+            rpc::forge::InstanceUefiSettingsPhase::Applied
+        );
+        assert_eq!(
+            status.drift,
+            vec![
+                rpc::forge::InstanceUefiSettingDrift {
+                    attribute: "Processors_SNC".to_string(),
+                    expected: r#""SNC2""#.to_string(),
+                    actual: Some(r#""Disabled""#.to_string()),
+                },
+                rpc::forge::InstanceUefiSettingDrift {
+                    attribute: "Missing".to_string(),
+                    expected: "true".to_string(),
+                    actual: None,
+                },
+            ]
+        );
     }
 
     #[test]

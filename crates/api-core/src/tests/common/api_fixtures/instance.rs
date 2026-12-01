@@ -69,6 +69,7 @@ impl<'a, 'b> TestInstanceBuilder<'a, 'b> {
                 nvlink: None,
                 spxconfig: None,
                 power_profile: None,
+                uefi_settings_profile: None,
             },
             tenant: default_tenant_config(),
             metadata: None,
@@ -519,6 +520,7 @@ pub(in crate::tests) fn config_for_ib_config(
         network_security_group_id: None,
         dpu_extension_services: None,
         power_profile: None,
+        uefi_settings_profile: None,
     }
 }
 
@@ -536,6 +538,7 @@ pub(in crate::tests) fn config_for_nvlink_config(
         network_security_group_id: None,
         dpu_extension_services: None,
         power_profile: None,
+        uefi_settings_profile: None,
     }
 }
 

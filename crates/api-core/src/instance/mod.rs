@@ -110,6 +110,7 @@ fn build_requested_linknet_prefix(
 use crate::{CarbideError, CarbideResult};
 
 pub(crate) mod service_vpc;
+pub(crate) mod uefi_settings;
 
 async fn validate_zero_dpu_auto_vpc(
     txn: &mut PgConnection,
@@ -550,6 +551,9 @@ impl TryFrom<rpc::InstanceAllocationRequest> for InstanceAllocationRequest {
         // Empty power-policy values are clear sentinels only on update. During
         // creation there is no association to clear, so persist them as unset.
         config.power_profile = normalize_created_power_profile(config.power_profile);
+        config.uefi_settings_profile = config
+            .uefi_settings_profile
+            .filter(|profile| !profile.is_empty());
 
         // If the Tenant provides an instance ID use this one
         // Otherwise create a random ID
@@ -2269,6 +2273,19 @@ pub(crate) async fn batch_allocate_instances(
 
     // ==== Phase 5: Validate shared resources ====
 
+    let profile_requests: Vec<_> = requests
+        .iter()
+        .filter_map(|request| {
+            Some(uefi_settings::ProfileRequest {
+                instance_id: request.instance_id,
+                profile: request.config.uefi_settings_profile.as_deref()?,
+                host: snapshot_map.get(&request.machine_id)?,
+            })
+        })
+        .collect();
+    let mut held_uefi_settings =
+        uefi_settings::resolve(api, txn.as_mut(), &profile_requests).await?;
+
     // Collect all unique NSG IDs with their tenant org IDs for validation
     let nsg_validations: HashSet<_> = requests
         .iter()
@@ -2835,6 +2852,11 @@ pub(crate) async fn batch_allocate_instances(
             )));
         }
         db::instance::nic_firmware::persist(txn.as_mut(), instance_id, &snapshot).await?;
+    }
+    for instance_id in &instance_ids {
+        if let Some(settings) = held_uefi_settings.remove(instance_id) {
+            db::instance::uefi_settings::persist(txn.as_mut(), *instance_id, &settings).await?;
+        }
     }
 
     // ==== Phase 9: Load final instances ====

@@ -76,6 +76,7 @@ async fn maintenance_multi_dpu(db_pool: sqlx::PgPool, recheck: bool) -> Result<(
         network_security_group_id: None,
         dpu_extension_services: None,
         power_profile: None,
+        uefi_settings_profile: None,
     };
 
     // allocate: should fail

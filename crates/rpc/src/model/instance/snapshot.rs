@@ -22,6 +22,7 @@ use config_version::Versioned;
 use model::health::HealthReportSources;
 use model::instance::snapshot::InstanceSnapshot;
 use model::instance::status::InstanceStatus;
+use model::instance::uefi_settings::InstanceUefiSettingsReport;
 use model::machine::infiniband::MachineInfinibandStatusObservation;
 use model::machine::nvlink::MachineNvLinkStatusObservation;
 use model::machine::spx::MachineSpxStatusObservation;
@@ -45,7 +46,7 @@ pub fn instance_snapshot_derive_status(
     spx_status: Option<&MachineSpxStatusObservation>,
     host_health: &HealthReportSources,
 ) -> Result<InstanceStatus, RpcDataConversionError> {
-    instance_status_from_config_and_observation(
+    let mut status = instance_status_from_config_and_observation(
         dpu_id_to_device_map,
         primary_dpu_machine_id,
         Versioned::new(&snapshot.config, snapshot.config_version),
@@ -67,5 +68,14 @@ pub fn instance_snapshot_derive_status(
         spx_status,
         snapshot.update_network_config_request.is_some(),
         host_health,
-    )
+    )?;
+    status.uefi_settings =
+        snapshot
+            .uefi_settings
+            .clone()
+            .map(|settings| InstanceUefiSettingsReport {
+                settings,
+                status: snapshot.uefi_settings_status.clone(),
+            });
+    Ok(status)
 }

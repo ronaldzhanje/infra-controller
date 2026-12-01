@@ -33,11 +33,11 @@ use serde_json::{Value, json};
 
 use crate::env::Env;
 
-const CLASS: &str = "lenovo_thinksystem-sr670";
+pub(super) const CLASS: &str = "lenovo_thinksystem-sr670";
 const BIOS_SETTINGS: &str = "/redfish/v1/Systems/1/Bios/Pending";
 const SYSTEM_SETTINGS: &str = "/redfish/v1/Systems/1/Pending";
 
-type Writes = Arc<Mutex<Vec<Value>>>;
+pub(super) type Writes = Arc<Mutex<Vec<Value>>>;
 
 async fn as_json(mut response: Response) -> Response {
     response.headers_mut().insert(
@@ -55,8 +55,7 @@ fn recorded() -> Router {
     lenovo_thinksystem_sr670_router().layer(map_response(as_json))
 }
 
-fn lenovo_xcc(writes: Writes) -> Router {
-    let injection = Arc::new(InjectionStore::new());
+pub(super) fn lenovo_xcc(writes: Writes, injection: Arc<InjectionStore>) -> Router {
     for (path, unlocked) in [
         (
             "/redfish/v1/Managers/1",
@@ -106,7 +105,7 @@ fn lenovo_xcc(writes: Writes) -> Router {
     injection_router(router, injection)
 }
 
-fn driver_connector(port: u16) -> bmc_backend::BmcConnector {
+pub(super) fn driver_connector(port: u16) -> bmc_backend::BmcConnector {
     let pool =
         carbide_redfish::nv_redfish::new_pool(Arc::new(arc_swap::ArcSwap::from_pointee(Some(
             carbide_utils::HostPortPair::HostAndPort("127.0.0.1".into(), port),
@@ -134,7 +133,7 @@ fn driver_connector(port: u16) -> bmc_backend::BmcConnector {
     bmc_backend::BmcConnector::Drivers(Arc::new(connector))
 }
 
-async fn record_lenovo_endpoint(env: &Env, address: std::net::IpAddr) {
+pub(super) async fn record_lenovo_endpoint(env: &Env, address: std::net::IpAddr) {
     let mut txn = env.test_harness.db_txn().await;
     let endpoint = db::explored_endpoints::find_by_ips(txn.as_mut(), vec![address])
         .await
@@ -174,7 +173,10 @@ async fn record_lenovo_endpoint(env: &Env, address: std::net::IpAddr) {
 #[sqlx_test]
 async fn a_free_host_gets_its_baseline_through_the_drivers(pool: PgPool) {
     let writes = Writes::default();
-    let (_bmc, url) = serve_https("uefi-settings-baseline", lenovo_xcc(writes.clone()));
+    let (_bmc, url) = serve_https(
+        "uefi-settings-baseline",
+        lenovo_xcc(writes.clone(), Arc::new(InjectionStore::new())),
+    );
     let mut env = Env::builder(pool)
         .with_bmc_connector(driver_connector(url.port().unwrap()))
         .build()

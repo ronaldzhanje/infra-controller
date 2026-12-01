@@ -116,6 +116,7 @@ impl NicoClient {
                     nvlink: None,
                     spxconfig: None,
                     power_profile: None,
+                    uefi_settings_profile: None,
                 }),
                 instance_id: None,
                 instance_type_id: None,

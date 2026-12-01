@@ -617,6 +617,7 @@ async fn test_zero_dpu_cloud_init_prefers_instance_when_ip_matches_host_interfac
                 nvlink: None,
                 spxconfig: None,
                 power_profile: None,
+                uefi_settings_profile: None,
             }),
             instance_id: None,
             metadata: None,
@@ -822,6 +823,7 @@ async fn test_cloud_init_local_hostname_set_from_instance_name(pool: sqlx::PgPoo
                 nvlink: None,
                 spxconfig: None,
                 power_profile: None,
+                uefi_settings_profile: None,
             }),
             instance_id: None,
             metadata: Some(rpc::forge::Metadata {
@@ -934,6 +936,7 @@ async fn test_cloud_init_local_hostname_omitted_when_instance_name_is_not_a_vali
                 nvlink: None,
                 spxconfig: None,
                 power_profile: None,
+                uefi_settings_profile: None,
             }),
             instance_id: None,
             metadata: Some(rpc::forge::Metadata {

@@ -3760,17 +3760,17 @@ mod tests {
         };
             "invalid service topology" {
                 // Endpoints without inventory must fail instead of becoming an absent replacement.
-                (missing_inventory, "service interfaces require a service VPC slot inventory") => Fails,
+                (Box::new(missing_inventory), "service interfaces require a service VPC slot inventory") => Fails,
                 // Validate the supplied name before translation turns it into a nonempty name.
-                (empty_interface_name, "slot 0 has an empty HBN interface name") => Fails,
+                (Box::new(empty_interface_name), "slot 0 has an empty HBN interface name") => Fails,
                 // A slot index absent from the inventory must fail instead of inferring a listener.
-                (unknown_slot, "references unknown slot 7") => Fails,
+                (Box::new(unknown_slot), "references unknown slot 7") => Fails,
                 // A shared HBN slot cannot accept endpoints assigned to different VPCs.
-                (conflicting_vpc, "contains endpoints from VPCs") => Fails,
+                (Box::new(conflicting_vpc), "contains endpoints from VPCs") => Fails,
                 // Inventories without endpoints still require unique indices despite distinct names.
-                (duplicate_slot, "duplicate service VPC slot index 0") => Fails,
+                (Box::new(duplicate_slot), "duplicate service VPC slot index 0") => Fails,
                 // Unsupported links must fail before deriving an overflowing client address.
-                (unsupported_ipv6_link, "must be a canonical /127") => Fails,
+                (Box::new(unsupported_ipv6_link), "must be a canonical /127") => Fails,
             }
         );
     }

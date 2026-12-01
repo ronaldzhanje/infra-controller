@@ -382,6 +382,7 @@ pub(in crate::tests) async fn create_instance<'a, 'b>(
         nvlink: None,
         spxconfig: None,
         power_profile: None,
+        uefi_settings_profile: None,
     };
     mh.instance_builer(env).config(config).build().await
 }

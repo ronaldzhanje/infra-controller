@@ -2209,6 +2209,7 @@ async fn handle_netconf(AxumState(state): AxumState<Arc<Mutex<State>>>) -> impl 
             nvlink: None,
             spxconfig: None,
             power_profile: None,
+            uefi_settings_profile: None,
         }),
         status: Some(rpc::InstanceStatus {
             tenant: Some(rpc::InstanceTenantStatus {
@@ -2253,6 +2254,7 @@ async fn handle_netconf(AxumState(state): AxumState<Arc<Mutex<State>>>) -> impl 
             configs_synced: rpc::SyncState::Synced.into(),
             update: None,
             spx_status: None,
+            uefi_settings: None,
         }),
         network_config_version: "V1-T1748645613333257".to_string(),
         ib_config_version: "V1-T1748645613333260".to_string(),

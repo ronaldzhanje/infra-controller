@@ -69,6 +69,10 @@ pub struct InstanceConfig {
 
     /// Power profile managed by the external power provisioning service.
     pub power_profile: Option<String>,
+
+    /// UEFI settings profile NICo writes before the tenant's first boot.
+    #[serde(default)]
+    pub uefi_settings_profile: Option<String>,
 }
 
 impl InstanceConfig {
@@ -114,6 +118,14 @@ impl InstanceConfig {
         self.extension_services
             .verify_update_allowed_to(&new_config.extension_services)?;
         self.nvlink.verify_update_allowed_to(&new_config.nvlink)?;
+
+        if self.uefi_settings_profile != new_config.uefi_settings_profile {
+            return Err(ConfigValidationError::ConfigCanNotBeModified(
+                "InstanceConfig::uefi_settings_profile is set when the instance is created; \
+                 release the instance and create a new one with the other profile"
+                    .to_string(),
+            ));
+        }
 
         Ok(())
     }

@@ -73,6 +73,7 @@ async fn create_instance(env: &TestHarness, host: &TestManagedHost) -> InstanceI
         nvlink: InstanceNvLinkConfig::default(),
         spxconfig: InstanceSpxConfig::default(),
         power_profile: None,
+        uefi_settings_profile: None,
     };
     let version = ConfigVersion::initial();
     let mut txn = env.db_txn().await;

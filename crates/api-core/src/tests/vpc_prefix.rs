@@ -2111,6 +2111,7 @@ async fn test_deleted_vpc_prefix_cannot_allocate_new_instance_interface(
                 nvlink: None,
                 spxconfig: None,
                 power_profile: None,
+                uefi_settings_profile: None,
             }),
             metadata: None,
             allow_unhealthy_machine: false,

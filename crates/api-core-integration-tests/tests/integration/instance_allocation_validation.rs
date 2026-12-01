@@ -170,6 +170,7 @@ async fn test_create_instance_duplicate_keyset_ids(_: PgPoolOptions, options: Pg
         network_security_group_id: None,
         dpu_extension_services: None,
         power_profile: None,
+        uefi_settings_profile: None,
     };
 
     let instance_id: InstanceId = uuid::Uuid::new_v4().into();
@@ -231,6 +232,7 @@ async fn test_create_instance_keyset_ids_max(_: PgPoolOptions, options: PgConnec
         network_security_group_id: None,
         dpu_extension_services: None,
         power_profile: None,
+        uefi_settings_profile: None,
     };
 
     let instance_id: InstanceId = uuid::Uuid::new_v4().into();
@@ -299,6 +301,7 @@ async fn test_allocate_instance_with_invalid_os_image(
                 spxconfig: None,
                 dpu_extension_services: None,
                 power_profile: None,
+                uefi_settings_profile: None,
             }),
             instance_id: None,
             instance_type_id: None,
@@ -365,6 +368,7 @@ async fn test_allocate_instance_with_invalid_ib_partition(
                 spxconfig: None,
                 dpu_extension_services: None,
                 power_profile: None,
+                uefi_settings_profile: None,
             }),
             instance_id: None,
             instance_type_id: None,
@@ -526,6 +530,7 @@ async fn test_instance_cannot_allocate_requested_ip_with_network_segment(
                     nvlink: None,
                     spxconfig: None,
                     power_profile: None,
+                    uefi_settings_profile: None,
                 })
                 .metadata(rpc::Metadata {
                     name: "test_instance".to_string(),

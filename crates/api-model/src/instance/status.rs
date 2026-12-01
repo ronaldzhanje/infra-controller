@@ -20,6 +20,7 @@ use std::collections::HashMap;
 use carbide_uuid::machine::DpuMachineId;
 use serde::{Deserialize, Serialize};
 
+use crate::instance::uefi_settings::InstanceUefiSettingsReport;
 use crate::machine::ReprovisionRequest;
 
 pub mod extension_service;
@@ -63,6 +64,9 @@ pub struct InstanceStatus {
     /// TODO: This might be multiple. and potentially it it should be
     /// `InstanceUpdateStatus` instead of `ReprovisionRequest`
     pub reprovision_request: Option<ReprovisionRequest>,
+
+    /// The UEFI settings the instance holds, when it was created with a profile.
+    pub uefi_settings: Option<InstanceUefiSettingsReport>,
 }
 
 /// Whether user configurations have been applied

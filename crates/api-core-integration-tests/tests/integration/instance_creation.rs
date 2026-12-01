@@ -175,6 +175,7 @@ async fn test_instance_phone_home(_: PgPoolOptions, options: PgConnectOptions) {
         network_security_group_id: None,
         dpu_extension_services: None,
         power_profile: None,
+        uefi_settings_profile: None,
     };
 
     let tinstance = mh

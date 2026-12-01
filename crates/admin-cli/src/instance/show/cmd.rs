@@ -34,6 +34,44 @@ use crate::errors::{CarbideCliError, CarbideCliResult};
 use crate::rpc::ApiClient;
 use crate::{async_write, async_writeln, invalid_machine_id};
 
+fn write_uefi_settings(
+    lines: &mut String,
+    status: &forgerpc::InstanceUefiSettingsStatus,
+    width: usize,
+) -> std::fmt::Result {
+    let phase = status.phase();
+    let phase = phase
+        .as_str_name()
+        .trim_start_matches("INSTANCE_UEFI_SETTINGS_PHASE_");
+    writeln!(lines, "UEFI SETTINGS:")?;
+    for (key, value) in [
+        ("PROFILE", status.profile.as_str()),
+        ("PROFILE VERSION", status.profile_version.as_str()),
+        ("HARDWARE CLASS", status.hardware_class.as_str()),
+        ("BASELINE VERSION", status.baseline_version.as_str()),
+        ("PHASE", phase),
+    ] {
+        writeln!(lines, "\t{key:<width$}: {value}")?;
+    }
+    if let Some(failure) = &status.failure {
+        writeln!(lines, "\t{:<width$}: {failure}", "FAILURE")?;
+    }
+    if status.drift.is_empty() {
+        return writeln!(lines, "\t{:<width$}: none", "DRIFT");
+    }
+    writeln!(lines, "\tDRIFT:")?;
+    for drift in &status.drift {
+        writeln!(
+            lines,
+            "\t\t{}: expected {}, BMC reports {}",
+            drift.attribute,
+            drift.expected,
+            drift.actual.as_deref().unwrap_or("nothing")
+        )?;
+    }
+    Ok(())
+}
+
 async fn convert_instance_to_nice_format(
     api_client: &ApiClient,
     instance: &forgerpc::Instance,
@@ -437,6 +475,14 @@ async fn convert_instance_to_nice_format(
         writeln!(&mut lines, "NETWORK SECURITY GROUP ID: {nsg_id}")?;
     }
 
+    if let Some(uefi_settings) = instance
+        .status
+        .as_ref()
+        .and_then(|status| status.uefi_settings.as_ref())
+    {
+        write_uefi_settings(&mut lines, uefi_settings, width)?;
+    }
+
     let mut desired_services: BTreeMap<_, _> = instance
         .config
         .as_ref()
@@ -750,4 +796,60 @@ async fn get_vpc_by_id(api_client: &ApiClient, vpc_id: VpcId) -> CarbideCliResul
         .vpcs
         .into_iter()
         .next())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn instance_show_lists_the_profile_and_each_drifted_setting() {
+        let mut status = forgerpc::InstanceUefiSettingsStatus {
+            profile: "numa-2-zones".to_string(),
+            profile_version: "V2-T1".to_string(),
+            hardware_class: "lenovo_thinksystem-sr670".to_string(),
+            baseline_version: "V1-T1".to_string(),
+            phase: forgerpc::InstanceUefiSettingsPhase::Applied.into(),
+            drift: vec![
+                forgerpc::InstanceUefiSettingDrift {
+                    attribute: "Processors_SNC".to_string(),
+                    expected: r#""SNC2""#.to_string(),
+                    actual: Some(r#""Disabled""#.to_string()),
+                },
+                forgerpc::InstanceUefiSettingDrift {
+                    attribute: "Missing".to_string(),
+                    expected: "true".to_string(),
+                    actual: None,
+                },
+            ],
+            observed_at: None,
+            failure: None,
+        };
+        let mut lines = String::new();
+        write_uefi_settings(&mut lines, &status, 18).unwrap();
+        assert_eq!(
+            lines,
+            "UEFI SETTINGS:\n\
+             \tPROFILE           : numa-2-zones\n\
+             \tPROFILE VERSION   : V2-T1\n\
+             \tHARDWARE CLASS    : lenovo_thinksystem-sr670\n\
+             \tBASELINE VERSION  : V1-T1\n\
+             \tPHASE             : APPLIED\n\
+             \tDRIFT:\n\
+             \t\tProcessors_SNC: expected \"SNC2\", BMC reports \"Disabled\"\n\
+             \t\tMissing: expected true, BMC reports nothing\n"
+        );
+
+        status.drift.clear();
+        status.phase = forgerpc::InstanceUefiSettingsPhase::Failed.into();
+        status.failure = Some("the BIOS kept Disabled".to_string());
+        let mut lines = String::new();
+        write_uefi_settings(&mut lines, &status, 18).unwrap();
+        assert!(lines.contains("\tPHASE             : FAILED\n"), "{lines}");
+        assert!(
+            lines.contains("\tFAILURE           : the BIOS kept Disabled\n"),
+            "{lines}"
+        );
+        assert!(lines.ends_with("\tDRIFT             : none\n"), "{lines}");
+    }
 }

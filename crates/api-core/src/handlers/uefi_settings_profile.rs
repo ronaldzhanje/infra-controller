@@ -277,7 +277,7 @@ fn class_fixed(endpoints: &[ClassEndpoint]) -> FixedBiosSettings {
 
 /// The profile's settings by common setting, refusing a name that is not a
 /// common setting and a value of the wrong type.
-fn common_settings(
+pub(crate) fn common_settings(
     settings: &CommonUefiSettings,
 ) -> Result<Vec<(CommonBiosSetting, &Value)>, CarbideError> {
     settings
@@ -307,7 +307,7 @@ fn common_settings(
 
 /// The attributes the BIOS drivers of `endpoints` write for `common`,
 /// refusing a setting or value one of them does not map.
-fn mapped_attributes(
+pub(crate) fn mapped_attributes(
     hardware_class: &str,
     common: &[(CommonBiosSetting, &Value)],
     endpoints: &[ClassEndpoint],
@@ -404,7 +404,7 @@ pub(crate) fn profile_attribute_keys(
     keys
 }
 
-fn attribute_names(
+pub(crate) fn attribute_names(
     attribute: BiosAttributePattern,
     baseline: Option<&UefiSettingsDocument>,
 ) -> Vec<String> {
@@ -481,13 +481,15 @@ fn refuse_uncovered_attributes(
 }
 
 /// Refuses a baseline for `hardware_class` holding `settings` when it drops
-/// an attribute a profile supporting that class changes.
+/// an attribute that a profile supporting that class, or a profile version an
+/// instance of that class holds, changes.
 pub(crate) async fn refuse_dropping_profile_attributes(
     api: &Api,
     txn: &mut sqlx::PgConnection,
     hardware_class: &str,
     settings: &UefiSettingsDocument,
 ) -> Result<(), CarbideError> {
+    refuse_dropping_held_attributes(txn, hardware_class, settings).await?;
     let profiles = db::uefi_settings_profile::list(&mut *txn, Some(hardware_class)).await?;
     if profiles.is_empty() {
         return Ok(());
@@ -504,6 +506,30 @@ pub(crate) async fn refuse_dropping_profile_attributes(
                  '{hardware_class}', and release restores the baseline's value; keep {uncovered} \
                  in the baseline, or remove '{hardware_class}' from that profile first",
                 profile.name
+            )));
+        }
+    }
+    Ok(())
+}
+
+async fn refuse_dropping_held_attributes(
+    txn: &mut sqlx::PgConnection,
+    hardware_class: &str,
+    settings: &UefiSettingsDocument,
+) -> Result<(), CarbideError> {
+    for held in
+        db::instance::uefi_settings::held_for_hardware_class(&mut *txn, hardware_class).await?
+    {
+        let keys = held.settings.profile_keys();
+        let uncovered = uncovered_profile_keys(settings, &[], std::slice::from_ref(&keys));
+        if !uncovered.is_empty() {
+            let uncovered = uncovered.into_iter().collect::<Vec<_>>().join(", ");
+            return Err(CarbideError::FailedPrecondition(format!(
+                "instance {} holds UEFI settings profile '{}' version {}, which changes \
+                 {uncovered} on hardware class '{hardware_class}', and its release restores the \
+                 baseline's value; keep {uncovered} in the baseline until that instance is \
+                 released",
+                held.instance_id, held.settings.profile, held.settings.profile_version
             )));
         }
     }
