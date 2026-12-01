@@ -16,15 +16,82 @@
  */
 
 mod baseline;
+mod profile;
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use clap::Parser;
+use eyre::WrapErr;
 use prettytable::Table;
 use rpc::admin_cli::OutputFormat;
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::cfg::dispatch::Dispatch;
 use crate::errors::{CarbideCliError, CarbideCliResult};
 use crate::{async_write, async_writeln};
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Setting {
+    name: String,
+    value: Value,
+}
+
+fn parse_setting(text: &str) -> Result<Setting, String> {
+    let (name, value) = text
+        .split_once('=')
+        .ok_or_else(|| format!("expected NAME=VALUE, got '{text}'"))?;
+    let value = match value {
+        "true" => Value::Bool(true),
+        "false" => Value::Bool(false),
+        _ => value
+            .parse::<i64>()
+            .map(Value::from)
+            .unwrap_or_else(|_| Value::String(value.to_string())),
+    };
+    Ok(Setting {
+        name: name.to_string(),
+        value,
+    })
+}
+
+fn settings_map(
+    set: Vec<Setting>,
+    file: Option<PathBuf>,
+) -> CarbideCliResult<BTreeMap<String, Value>> {
+    if let Some(path) = file {
+        return Ok(read_settings_file(&path)?);
+    }
+    let mut settings = BTreeMap::new();
+    for setting in set {
+        if settings
+            .insert(setting.name.clone(), setting.value)
+            .is_some()
+        {
+            return Err(CarbideCliError::GenericError(format!(
+                "setting {} is given more than once",
+                setting.name
+            )));
+        }
+    }
+    Ok(settings)
+}
+
+fn read_settings_file(path: &Path) -> eyre::Result<BTreeMap<String, Value>> {
+    let json = std::fs::read_to_string(path).wrap_err_with(|| {
+        format!(
+            "while attempting to read UEFI settings from {}",
+            path.display()
+        )
+    })?;
+    serde_json::from_str(&json).wrap_err_with(|| {
+        format!(
+            "while attempting to parse {} as one JSON object of setting name to value",
+            path.display()
+        )
+    })
+}
 
 async fn write_output<T: Serialize>(
     view: &T,
@@ -54,4 +121,10 @@ pub(crate) enum Cmd {
         about = "Manage the UEFI settings baseline stored for each hardware class"
     )]
     Baseline(baseline::Cmd),
+    #[dispatch]
+    #[clap(
+        subcommand,
+        about = "Manage the UEFI settings profiles tenants pick for their instances"
+    )]
+    Profile(profile::Cmd),
 }

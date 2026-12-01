@@ -4014,6 +4014,41 @@ impl Forge for Api {
         crate::handlers::uefi_settings_baseline::fixed_settings(self, request).await
     }
 
+    async fn create_uefi_settings_profile(
+        &self,
+        request: tonic::Request<rpc::CreateUefiSettingsProfileRequest>,
+    ) -> Result<Response<rpc::UefiSettingsProfile>, Status> {
+        crate::handlers::uefi_settings_profile::create(self, request).await
+    }
+
+    async fn update_uefi_settings_profile(
+        &self,
+        request: tonic::Request<rpc::UpdateUefiSettingsProfileRequest>,
+    ) -> Result<Response<rpc::UefiSettingsProfile>, Status> {
+        crate::handlers::uefi_settings_profile::update(self, request).await
+    }
+
+    async fn delete_uefi_settings_profile(
+        &self,
+        request: tonic::Request<rpc::DeleteUefiSettingsProfileRequest>,
+    ) -> Result<Response<rpc::DeleteUefiSettingsProfileResponse>, Status> {
+        crate::handlers::uefi_settings_profile::delete(self, request).await
+    }
+
+    async fn get_uefi_settings_profile(
+        &self,
+        request: tonic::Request<rpc::GetUefiSettingsProfileRequest>,
+    ) -> Result<Response<rpc::UefiSettingsProfile>, Status> {
+        crate::handlers::uefi_settings_profile::get(self, request).await
+    }
+
+    async fn list_uefi_settings_profiles(
+        &self,
+        request: tonic::Request<rpc::ListUefiSettingsProfilesRequest>,
+    ) -> Result<Response<rpc::ListUefiSettingsProfilesResponse>, Status> {
+        crate::handlers::uefi_settings_profile::list(self, request).await
+    }
+
     async fn sign_machine_identity(
         &self,
         request: tonic::Request<rpc::MachineIdentityRequest>,

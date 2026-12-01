@@ -1198,6 +1198,11 @@ service Forge {
   rpc ListUefiSettingsBaselines(google.protobuf.Empty) returns (ListUefiSettingsBaselinesResponse);
   // The UEFI settings NICo's drivers set themselves on a hardware class, which no baseline can set.
   rpc GetUefiSettingsFixedSettings(GetUefiSettingsFixedSettingsRequest) returns (UefiSettingsFixedSettings);
+  rpc CreateUefiSettingsProfile(CreateUefiSettingsProfileRequest) returns (UefiSettingsProfile);
+  rpc UpdateUefiSettingsProfile(UpdateUefiSettingsProfileRequest) returns (UefiSettingsProfile);
+  rpc DeleteUefiSettingsProfile(DeleteUefiSettingsProfileRequest) returns (DeleteUefiSettingsProfileResponse);
+  rpc GetUefiSettingsProfile(GetUefiSettingsProfileRequest) returns (UefiSettingsProfile);
+  rpc ListUefiSettingsProfiles(ListUefiSettingsProfilesRequest) returns (ListUefiSettingsProfilesResponse);
 
   // SPIFFE Machine Identity APIs
   // Signs a JWT-SVID token for machine identity
@@ -1792,6 +1797,52 @@ message GetUefiSettingsFixedSettingsRequest {
 message UefiSettingsFixedSettings {
   string hardware_class = 1;
   repeated UefiSettingPattern settings = 2;
+}
+
+// UEFI settings by common name, such as numa_zones_per_socket or grace_egm,
+// for the hardware classes the profile supports. Each class's drivers map a
+// common name to their own setting.
+message UefiSettingsProfile {
+  string name = 1;
+  string version = 2;
+  repeated string hardware_classes = 3;
+  map<string, google.protobuf.Value> settings = 4;
+  google.protobuf.Timestamp updated_at = 5;
+  string updated_by = 6;
+}
+
+message CreateUefiSettingsProfileRequest {
+  string name = 1;
+  repeated string hardware_classes = 2;
+  map<string, google.protobuf.Value> settings = 3;
+}
+
+message UpdateUefiSettingsProfileRequest {
+  string name = 1;
+  repeated string hardware_classes = 2;
+  map<string, google.protobuf.Value> settings = 3;
+  optional string if_version_match = 4;
+}
+
+message DeleteUefiSettingsProfileRequest {
+  string name = 1;
+  optional string if_version_match = 2;
+}
+
+message DeleteUefiSettingsProfileResponse {
+}
+
+message GetUefiSettingsProfileRequest {
+  string name = 1;
+}
+
+message ListUefiSettingsProfilesRequest {
+  // Lists only the profiles supporting this hardware class.
+  optional string hardware_class = 1;
+}
+
+message ListUefiSettingsProfilesResponse {
+  repeated UefiSettingsProfile profiles = 1;
 }
 
 // Which profile would supply the policy for a hardware class, or why none

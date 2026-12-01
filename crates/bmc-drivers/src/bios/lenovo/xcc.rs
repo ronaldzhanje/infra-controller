@@ -5,8 +5,9 @@
 
 use async_trait::async_trait;
 use bmc_platform::{
-    Bios, BiosAttributePattern, BiosDiff, BiosSettings, BiosStatus, BootInterfaceSelector,
-    DriverOutcome, FixedBiosSettings, OpCx, PlatformError,
+    Bios, BiosAttributePattern, BiosDiff, BiosSettingMapping, BiosSettings, BiosStatus, BiosValue,
+    BootInterfaceSelector, CommonBiosSetting, DriverOutcome, FixedBiosSettings, OpCx,
+    PlatformError,
 };
 use nv_redfish::core::{ActionError, Bmc};
 use serde_json::{Value, json};
@@ -83,6 +84,16 @@ fn expected_settings(
     Ok(expected(ATTRIBUTES, current, profile))
 }
 
+const SETTING_MAPPINGS: &[BiosSettingMapping] = &[BiosSettingMapping {
+    setting: CommonBiosSetting::NumaZonesPerSocket,
+    attribute: BiosAttributePattern::Exact("Processors_SNC"),
+    values: &[
+        (BiosValue::Integer(1), BiosValue::Text("Disabled")),
+        (BiosValue::Integer(2), BiosValue::Text("SNC2")),
+        (BiosValue::Integer(4), BiosValue::Text("SNC4")),
+    ],
+}];
+
 /// The status difference reporting which device group boots first.
 const FIRST_BOOT_GROUP: &str = "boot_first_type";
 
@@ -99,6 +110,10 @@ where
         FixedBiosSettings::new(
             exact(ATTRIBUTES).chain([BiosAttributePattern::Exact(TPM_OPERATION)]),
         )
+    }
+
+    fn setting_mappings(&self) -> &'static [BiosSettingMapping] {
+        SETTING_MAPPINGS
     }
 
     /// Also puts the network device group first so boot order setup, after

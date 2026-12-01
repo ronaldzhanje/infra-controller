@@ -31,7 +31,10 @@ mod super_nic;
 
 pub use accounts::Accounts;
 pub use attestation::{Attestation, EvidenceProgress};
-pub use bios::{Bios, BiosAttributePattern, BiosDiff, BiosSettings, BiosStatus, FixedBiosSettings};
+pub use bios::{
+    Bios, BiosAttributePattern, BiosDiff, BiosSettingMapping, BiosSettings, BiosStatus, BiosValue,
+    CommonBiosSetting, FixedBiosSettings,
+};
 pub use bmc_control::{
     BmcControl, ManagerSettings, ManagerSettingsDiff, ManagerSettingsStatus, TimeStatus,
 };

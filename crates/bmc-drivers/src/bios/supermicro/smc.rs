@@ -7,8 +7,9 @@ use std::collections::BTreeMap;
 
 use async_trait::async_trait;
 use bmc_platform::{
-    Bios, BiosAttributePattern, BiosSettings, BiosStatus, BootInterfaceSelector, DriverOutcome,
-    FixedBiosSettings, OpCx, PlatformError,
+    Bios, BiosAttributePattern, BiosSettingMapping, BiosSettings, BiosStatus, BiosValue,
+    BootInterfaceSelector, CommonBiosSetting, DriverOutcome, FixedBiosSettings, OpCx,
+    PlatformError,
 };
 use nv_redfish::core::{ActionError, Bmc};
 use serde_json::{Value, json};
@@ -44,6 +45,22 @@ const ATTRIBUTES: &[(&str, AttributeValue)] = &[
 /// `Enable`/`Disable`; each is enabled in the spelling the board uses.
 const ENABLED_IN_BOARD_SPELLING: &[&str] =
     &["SecurityDeviceSupport", "IntelVirtualizationTechnology"];
+
+const SETTING_MAPPINGS: &[BiosSettingMapping] = &[BiosSettingMapping {
+    setting: CommonBiosSetting::NumaZonesPerSocket,
+    attribute: BiosAttributePattern::Prefix("SNC_"),
+    values: &[
+        (BiosValue::Integer(1), BiosValue::Text("Disable")),
+        (
+            BiosValue::Integer(2),
+            BiosValue::Text("Enable SNC2 (2-clusters)"),
+        ),
+        (
+            BiosValue::Integer(4),
+            BiosValue::Text("Enable SNC4 (4-clusters)"),
+        ),
+    ],
+}];
 
 /// The UEFI administrator password's `PasswordName`, before any registry
 /// suffix.
@@ -114,6 +131,10 @@ where
                 .chain([UEFI_PASSWORD_NAME, PENDING_OPERATION])
                 .map(BiosAttributePattern::Prefix),
         )
+    }
+
+    fn setting_mappings(&self) -> &'static [BiosSettingMapping] {
+        SETTING_MAPPINGS
     }
 
     async fn apply(

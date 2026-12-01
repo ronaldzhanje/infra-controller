@@ -863,6 +863,11 @@ impl InternalRBACRules {
             "GetUefiSettingsFixedSettings",
             vec![ForgeAdminCLI, SiteAgent],
         );
+        x.perm("CreateUefiSettingsProfile", vec![ForgeAdminCLI, SiteAgent]);
+        x.perm("UpdateUefiSettingsProfile", vec![ForgeAdminCLI, SiteAgent]);
+        x.perm("DeleteUefiSettingsProfile", vec![ForgeAdminCLI, SiteAgent]);
+        x.perm("GetUefiSettingsProfile", vec![ForgeAdminCLI, SiteAgent]);
+        x.perm("ListUefiSettingsProfiles", vec![ForgeAdminCLI, SiteAgent]);
         x.perm("FindPowerShelves", vec![ForgeAdminCLI, Machineatron, Flow]);
         x.perm(
             "FindPowerShelfIds",
@@ -1709,6 +1714,7 @@ mod rbac_rule_tests {
             "CreateDomain",
             "CreateSku",
             "CreateUefiSettingsBaseline",
+            "CreateUefiSettingsProfile",
             "DecommissionManagedHost",
             "DecommissionPowerShelf",
             "DecommissionSwitch",
@@ -1716,6 +1722,7 @@ mod rbac_rule_tests {
             "DeleteDomain",
             "DeleteSku",
             "DeleteUefiSettingsBaseline",
+            "DeleteUefiSettingsProfile",
             "FailAttestation",
             "FindDomain",
             "GetAttestation",
@@ -1724,6 +1731,7 @@ mod rbac_rule_tests {
             "GetCredentialRotationStatus",
             "GetUefiSettingsBaseline",
             "GetUefiSettingsFixedSettings",
+            "GetUefiSettingsProfile",
             "InsertPowerShelfHealthReport",
             "InsertRackHealthReport",
             "InsertSwitchHealthReport",
@@ -1735,6 +1743,7 @@ mod rbac_rule_tests {
             "ListRackHealthReports",
             "ListSwitchHealthReports",
             "ListUefiSettingsBaselines",
+            "ListUefiSettingsProfiles",
             "RemovePowerShelfHealthReport",
             "RemoveRackHealthReport",
             "RemoveSwitchHealthReport",
@@ -1745,6 +1754,7 @@ mod rbac_rule_tests {
             "UpdateDomain",
             "UpdateSkuMetadata",
             "UpdateUefiSettingsBaseline",
+            "UpdateUefiSettingsProfile",
             "WaiveAttestation",
         ] {
             assert!(

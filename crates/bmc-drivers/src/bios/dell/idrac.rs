@@ -5,8 +5,9 @@
 
 use async_trait::async_trait;
 use bmc_platform::{
-    Bios, BiosAttributePattern, BiosSettings, BiosStatus, BootInterfaceSelector, DriverOutcome,
-    FixedBiosSettings, OpCx, PlatformError, Quirk,
+    Bios, BiosAttributePattern, BiosSettingMapping, BiosSettings, BiosStatus, BiosValue,
+    BootInterfaceSelector, CommonBiosSetting, DriverOutcome, FixedBiosSettings, OpCx,
+    PlatformError, Quirk,
 };
 use nv_redfish::core::{ActionError, Bmc};
 use serde_json::{Value, json};
@@ -179,6 +180,15 @@ where
     dell::create_bios_config_job(cx).await
 }
 
+const SETTING_MAPPINGS: &[BiosSettingMapping] = &[BiosSettingMapping {
+    setting: CommonBiosSetting::NumaZonesPerSocket,
+    attribute: BiosAttributePattern::Exact("SubNumaCluster"),
+    values: &[
+        (BiosValue::Integer(1), BiosValue::Text("Disabled")),
+        (BiosValue::Integer(2), BiosValue::Text("2-Way")),
+    ],
+}];
+
 #[async_trait]
 impl<B: Bmc> Bios<B> for IdracBios
 where
@@ -202,6 +212,10 @@ where
                 .map(BiosAttributePattern::Exact),
             ),
         )
+    }
+
+    fn setting_mappings(&self) -> &'static [BiosSettingMapping] {
+        SETTING_MAPPINGS
     }
 
     /// Stages every setting as one configuration job, unless all are

@@ -528,10 +528,41 @@ impl From<CatalogError> for PlatformError {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use bmc_mock::test_support::TestBmc;
+    use bmc_platform::{BiosAttributePattern, BiosSettingMapping, CommonBiosSetting};
+    use serde_json::Value;
 
     use super::*;
     use crate::rules::built_in_rules;
+
+    fn selected(
+        capability: Capability,
+        selection: CapabilitySelection,
+    ) -> SelectedDrivers<TestBmc> {
+        SelectedDrivers::resolve(
+            &DriverMap::filled(CapabilitySelection::Unsupported).with(capability, selection),
+        )
+    }
+
+    fn bios_setting_mappings() -> Vec<(Driver, BiosSettingMapping)> {
+        Driver::ALL
+            .iter()
+            .filter(|driver| driver.capability() == Some(Capability::Bios))
+            .flat_map(|driver| {
+                let drivers = selected(
+                    Capability::Bios,
+                    CapabilitySelection::Driver(driver.clone()),
+                );
+                let mappings = drivers
+                    .bios()
+                    .expect("a compiled BIOS driver")
+                    .setting_mappings();
+                mappings.iter().map(|mapping| (driver.clone(), *mapping))
+            })
+            .collect()
+    }
 
     #[test]
     fn every_rule_names_compiled_drivers_of_the_right_capability() {
@@ -686,5 +717,82 @@ mod tests {
             unresolved.to_string(),
             "dell-idrac-power is not a bios driver; unknown console driver site-console"
         );
+    }
+
+    #[test]
+    fn mapped_bios_attributes_are_never_fixed() {
+        let mut fixed = FixedBiosSettings::default();
+        for driver in Driver::ALL {
+            let Some(capability) = driver.capability() else {
+                continue;
+            };
+            let drivers = selected(capability, CapabilitySelection::Driver(driver.clone()));
+            fixed.extend(
+                drivers
+                    .fixed_bios_attributes()
+                    .expect("a compiled driver resolves"),
+            );
+        }
+        for capability in [
+            Capability::Bios,
+            Capability::Lockdown,
+            Capability::Console,
+            Capability::BootOrder,
+        ] {
+            if let Ok(standard) =
+                selected(capability, CapabilitySelection::Standard).fixed_bios_attributes()
+            {
+                fixed.extend(standard);
+            }
+        }
+        let mappings = bios_setting_mappings();
+        assert!(!mappings.is_empty());
+        for (driver, mapping) in mappings {
+            let name = match mapping.attribute {
+                BiosAttributePattern::Exact(name) => name.to_string(),
+                BiosAttributePattern::Prefix(prefix) => format!("{prefix}F300"),
+                BiosAttributePattern::Contains(text) => format!("X{text}X"),
+            };
+            assert!(
+                !fixed.covers(&name),
+                "{driver} maps {} to {name}, which a driver fixes",
+                mapping.setting
+            );
+        }
+    }
+
+    #[test]
+    fn each_mapping_maps_distinct_values_of_its_setting_type() {
+        let mut settings_per_driver: BTreeSet<(Driver, CommonBiosSetting)> = BTreeSet::new();
+        for (driver, mapping) in bios_setting_mappings() {
+            assert!(
+                settings_per_driver.insert((driver.clone(), mapping.setting)),
+                "{driver} maps {} twice",
+                mapping.setting
+            );
+            assert!(!mapping.values.is_empty(), "{driver}");
+            let commons: Vec<Value> = mapping.common_values().map(Value::from).collect();
+            let attributes: Vec<Value> = mapping
+                .values
+                .iter()
+                .map(|(_, value)| Value::from(*value))
+                .collect();
+            for (index, common) in commons.iter().enumerate() {
+                assert!(
+                    mapping.setting.takes(common),
+                    "{driver}: {} does not take {common}",
+                    mapping.setting
+                );
+                assert!(
+                    !commons[..index].contains(common),
+                    "{driver}: {common} twice"
+                );
+                assert!(
+                    !attributes[..index].contains(&attributes[index]),
+                    "{driver}: {} twice",
+                    attributes[index]
+                );
+            }
+        }
     }
 }

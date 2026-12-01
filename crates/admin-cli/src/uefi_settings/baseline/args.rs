@@ -18,9 +18,9 @@
 use std::path::PathBuf;
 
 use clap::{ArgGroup, Args, Parser};
-use serde_json::Value;
 
 use crate::cfg::dispatch::Dispatch;
+use crate::uefi_settings::{Setting, parse_setting};
 
 #[derive(Dispatch, Parser, Debug)]
 pub(crate) enum Cmd {
@@ -36,30 +36,6 @@ pub(crate) enum Cmd {
     Update(Update),
     #[clap(about = "Remove the UEFI settings baseline for a hardware class")]
     Delete(Delete),
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Setting {
-    pub(super) name: String,
-    pub(super) value: Value,
-}
-
-pub(super) fn parse_setting(text: &str) -> Result<Setting, String> {
-    let (name, value) = text
-        .split_once('=')
-        .ok_or_else(|| format!("expected NAME=VALUE, got '{text}'"))?;
-    let value = match value {
-        "true" => Value::Bool(true),
-        "false" => Value::Bool(false),
-        _ => value
-            .parse::<i64>()
-            .map(Value::from)
-            .unwrap_or_else(|_| Value::String(value.to_string())),
-    };
-    Ok(Setting {
-        name: name.to_string(),
-        value,
-    })
 }
 
 #[derive(Args, Debug)]

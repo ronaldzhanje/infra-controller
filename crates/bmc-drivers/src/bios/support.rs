@@ -230,7 +230,7 @@ pub(super) async fn assert_apply_requests_tpm_clear(
 #[cfg(test)]
 mod tests {
     use bmc_mock::test_support::TestBmc;
-    use bmc_platform::Bios;
+    use bmc_platform::{Bios, BiosValue, CommonBiosSetting};
     use serde_json::json;
 
     use super::*;
@@ -423,6 +423,113 @@ mod tests {
         ];
         for driver in drivers {
             assert!(driver.fixed_settings().is_empty());
+        }
+    }
+
+    #[test]
+    fn setting_mappings_name_captured_attributes_and_values() {
+        let cases: [(&dyn Bios<TestBmc>, &str, Vec<Value>); 5] = [
+            (
+                &IdracBios,
+                "SubNumaCluster",
+                vec![json!("2-Way"), json!("Disabled")],
+            ),
+            (
+                &IloBios,
+                "NumaMemoryDomainsPerSocket",
+                vec![
+                    json!("OneMemoryDomainPerSocket"),
+                    json!("TwoMemoryDomainsPerSocket"),
+                    json!("FourMemoryDomainsPerSocket"),
+                    json!("Auto"),
+                ],
+            ),
+            (
+                &lenovo::xcc::XccBios,
+                "Processors_SNC",
+                vec![json!("Disabled"), json!("SNC2"), json!("SNC4")],
+            ),
+            (
+                &SmcBios,
+                "SNC_F300",
+                vec![
+                    json!("Auto"),
+                    json!("Disable"),
+                    json!("Enable SNC2 (2-clusters)"),
+                    json!("Enable SNC4 (4-clusters)"),
+                ],
+            ),
+            (&Gbx00Bios, "EGM", vec![json!(false), json!(true)]),
+        ];
+        for (driver, captured_name, captured_values) in cases {
+            let [mapping] = driver.setting_mappings() else {
+                panic!("{captured_name}: one mapping");
+            };
+            assert!(
+                mapping.attribute.matches(captured_name),
+                "{captured_name}: {mapping:?}"
+            );
+            for (_, value) in mapping.values {
+                assert!(
+                    captured_values
+                        .iter()
+                        .any(|captured| value.matches(captured)),
+                    "{captured_name}: {value} is not a captured value"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn numa_zones_map_one_zone_to_clustering_off() {
+        for (driver, off) in [
+            (&IdracBios as &dyn Bios<TestBmc>, "Disabled"),
+            (&IloBios, "OneMemoryDomainPerSocket"),
+            (&lenovo::xcc::XccBios, "Disabled"),
+            (&SmcBios, "Disable"),
+        ] {
+            let [mapping] = driver.setting_mappings() else {
+                panic!("{off}: one mapping");
+            };
+            assert_eq!(mapping.setting, CommonBiosSetting::NumaZonesPerSocket);
+            assert_eq!(
+                mapping.attribute_value(&json!(1)),
+                Some(BiosValue::Text(off))
+            );
+        }
+        let [egm] = Bios::<TestBmc>::setting_mappings(&Gbx00Bios) else {
+            panic!("GBx00 maps EGM");
+        };
+        assert_eq!(egm.setting, CommonBiosSetting::GraceEgm);
+        assert_eq!(
+            egm.attribute_value(&json!(true)),
+            Some(BiosValue::Bool(true))
+        );
+        assert_eq!(
+            egm.attribute_value(&json!(false)),
+            Some(BiosValue::Bool(false))
+        );
+        assert_eq!(egm.attribute_value(&json!(1)), None);
+    }
+
+    #[test]
+    fn drivers_without_captured_attributes_map_nothing() {
+        let drivers: [&dyn Bios<TestBmc>; 12] = [
+            &StandardBios,
+            &MegaRacBios,
+            &GigaComputingAmiBios,
+            &lenovo::gb300::Gb300Bios,
+            &LiteOnPowerShelfBios,
+            &BlueFieldBios,
+            &BlueField4Bios,
+            &Gh200Bios,
+            &SwitchBios,
+            &VeraRubinBios,
+            &VikingBios,
+            &supermicro::gb300::Gb300Bios,
+        ];
+        for driver in drivers {
+            assert!(driver.setting_mappings().is_empty());
         }
     }
 

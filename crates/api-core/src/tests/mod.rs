@@ -117,6 +117,7 @@ mod tpm_ca;
 mod transaction;
 mod uefi_settings_apply;
 mod uefi_settings_baseline;
+mod uefi_settings_profile;
 mod vpc;
 mod vpc_peering;
 mod vpc_prefix;

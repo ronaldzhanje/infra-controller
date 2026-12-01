@@ -28,6 +28,7 @@ Print help
 | Subcommand | Description |
 |---|---|
 | [`baseline`](./uefi-settings-baseline.md) | Manage the UEFI settings baseline stored for each hardware class |
+| [`profile`](./uefi-settings-profile.md) | Manage the UEFI settings profiles tenants pick for their instances |
 
 ---
 

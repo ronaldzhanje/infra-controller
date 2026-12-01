@@ -20,11 +20,9 @@ mod args;
 mod tests;
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 pub(crate) use args::Cmd;
 use args::{Create, Delete, Fixed, Get, List, Settings, Update};
-use eyre::WrapErr;
 use model::uefi_settings::{UefiSettingsDocument, validate_baseline_hardware_class};
 use prettytable::{Table, row};
 use rpc::admin_cli::OutputFormat;
@@ -38,7 +36,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tonic::Status;
 
-use super::write_output;
+use super::{settings_map, write_output};
 use crate::cfg::run::Run;
 use crate::cfg::runtime::RuntimeContext;
 use crate::errors::{CarbideCliError, CarbideCliResult};
@@ -263,45 +261,14 @@ impl Delete {
 
 impl Settings {
     fn document(self) -> CarbideCliResult<UefiSettingsDocument> {
-        let attributes = match self.file {
-            Some(path) => read_settings_file(&path)?,
-            None => {
-                let mut attributes = BTreeMap::new();
-                for setting in self.set {
-                    if attributes
-                        .insert(setting.name.clone(), setting.value)
-                        .is_some()
-                    {
-                        return Err(CarbideCliError::GenericError(format!(
-                            "setting {} is given more than once",
-                            setting.name
-                        )));
-                    }
-                }
-                attributes
-            }
+        let document = UefiSettingsDocument {
+            attributes: settings_map(self.set, self.file)?,
         };
-        let document = UefiSettingsDocument { attributes };
         document
             .validate()
             .map_err(|error| CarbideCliError::GenericError(error.to_string()))?;
         Ok(document)
     }
-}
-
-fn read_settings_file(path: &Path) -> eyre::Result<BTreeMap<String, Value>> {
-    let json = std::fs::read_to_string(path).wrap_err_with(|| {
-        format!(
-            "while attempting to read UEFI settings from {}",
-            path.display()
-        )
-    })?;
-    serde_json::from_str(&json).wrap_err_with(|| {
-        format!(
-            "while attempting to parse {} as one JSON object of setting name to value",
-            path.display()
-        )
-    })
 }
 
 #[derive(Serialize)]

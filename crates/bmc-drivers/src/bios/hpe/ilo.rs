@@ -5,8 +5,9 @@
 
 use async_trait::async_trait;
 use bmc_platform::{
-    Bios, BiosAttributePattern, BiosSettings, BiosStatus, BootInterfaceSelector, DriverOutcome,
-    FixedBiosSettings, OpCx, PlatformError,
+    Bios, BiosAttributePattern, BiosSettingMapping, BiosSettings, BiosStatus, BiosValue,
+    BootInterfaceSelector, CommonBiosSetting, DriverOutcome, FixedBiosSettings, OpCx,
+    PlatformError,
 };
 use nv_redfish::core::{ActionError, Bmc};
 use serde_json::json;
@@ -40,6 +41,25 @@ fn tpm_clear() -> BiosSettings {
     ])
 }
 
+const SETTING_MAPPINGS: &[BiosSettingMapping] = &[BiosSettingMapping {
+    setting: CommonBiosSetting::NumaZonesPerSocket,
+    attribute: BiosAttributePattern::Exact("NumaMemoryDomainsPerSocket"),
+    values: &[
+        (
+            BiosValue::Integer(1),
+            BiosValue::Text("OneMemoryDomainPerSocket"),
+        ),
+        (
+            BiosValue::Integer(2),
+            BiosValue::Text("TwoMemoryDomainsPerSocket"),
+        ),
+        (
+            BiosValue::Integer(4),
+            BiosValue::Text("FourMemoryDomainsPerSocket"),
+        ),
+    ],
+}];
+
 #[async_trait]
 impl<B: Bmc> Bios<B> for IloBios
 where
@@ -54,6 +74,10 @@ where
             exact(ATTRIBUTES)
                 .chain([TPM_OPERATION, TPM_VISIBILITY].map(BiosAttributePattern::Exact)),
         )
+    }
+
+    fn setting_mappings(&self) -> &'static [BiosSettingMapping] {
+        SETTING_MAPPINGS
     }
 
     async fn apply(

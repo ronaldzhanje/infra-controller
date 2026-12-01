@@ -5,8 +5,9 @@
 
 use async_trait::async_trait;
 use bmc_platform::{
-    Bios, BiosAttributePattern, BiosSettings, BiosStatus, BootInterfaceSelector, DriverOutcome,
-    FixedBiosSettings, OpCx, PlatformError,
+    Bios, BiosAttributePattern, BiosSettingMapping, BiosSettings, BiosStatus, BiosValue,
+    BootInterfaceSelector, CommonBiosSetting, DriverOutcome, FixedBiosSettings, OpCx,
+    PlatformError,
 };
 use nv_redfish::core::{ActionError, Bmc};
 use serde_json::json;
@@ -50,6 +51,15 @@ pub(crate) fn with_option_roms_enabled(
     expected
 }
 
+const SETTING_MAPPINGS: &[BiosSettingMapping] = &[BiosSettingMapping {
+    setting: CommonBiosSetting::GraceEgm,
+    attribute: BiosAttributePattern::Exact("EGM"),
+    values: &[
+        (BiosValue::Bool(false), BiosValue::Bool(false)),
+        (BiosValue::Bool(true), BiosValue::Bool(true)),
+    ],
+}];
+
 /// Disabling the embedded UEFI shell keeps the BIOS retrying boot instead of
 /// dropping into the shell.
 const INFINITE_BOOT: BiosAttribute =
@@ -66,6 +76,10 @@ where
 
     fn fixed_settings(&self) -> FixedBiosSettings {
         FixedBiosSettings::new(exact(ATTRIBUTES).chain([OPTION_ROMS]))
+    }
+
+    fn setting_mappings(&self) -> &'static [BiosSettingMapping] {
+        SETTING_MAPPINGS
     }
 
     async fn apply(

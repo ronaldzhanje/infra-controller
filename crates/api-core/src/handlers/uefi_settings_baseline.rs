@@ -14,13 +14,18 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+use std::net::IpAddr;
+
 use ::rpc::forge as rpc;
-use bmc_drivers::{Drivers, SelectError, SelectedDrivers, SelectionError};
-use bmc_platform::{BiosAttributePattern, Capability, FixedBiosSettings};
+use bmc_drivers::{
+    CapabilitySelection, CatalogError, Drivers, SelectError, SelectedDrivers, SelectionError,
+};
+use bmc_platform::{BiosAttributePattern, BiosSettingMapping, Capability, FixedBiosSettings};
 use carbide_instrument::{Event, Instrumentation, LabelValue};
 use carbide_redfish::nv_redfish::RedfishBmc;
 use carbide_uuid::machine::HostMachineId;
 use config_version::ConfigVersion;
+use model::site_explorer::ServiceRoot;
 use model::uefi_settings::{
     DeleteUefiSettingsBaseline, NewUefiSettingsBaseline, UefiSettingsBaseline,
     UefiSettingsDocument, UpdateUefiSettingsBaseline, unresolved_drivers_reason,
@@ -35,9 +40,13 @@ use crate::cfg::file::BmcBackend;
 use crate::handlers::bmc_endpoint_explorer::{
     boot_interface_reconciliation_eligible, reverify_host_boot_configuration,
 };
+use crate::handlers::uefi_settings_profile::{
+    refuse_baseline_delete_under_profiles, refuse_dropping_profile_attributes,
+};
 use crate::handlers::utils::{enqueue_boot_interface_reconciliation, updated_by};
 
 const KIND: &str = "UEFI settings baseline";
+const WHAT: &str = "UEFI settings baselines";
 
 pub(crate) const REVERIFY_BATCH: usize = 5;
 
@@ -97,7 +106,7 @@ pub(crate) async fn create(
     request: Request<rpc::CreateUefiSettingsBaselineRequest>,
 ) -> Result<Response<rpc::UefiSettingsBaseline>, Status> {
     log_request_data(&request);
-    require_drivers_backend(api)?;
+    require_drivers_backend(api, WHAT)?;
 
     let updated_by = updated_by(request.extensions().get::<AuthContext>());
     let new_baseline = NewUefiSettingsBaseline::try_from(request.into_inner())?;
@@ -146,7 +155,7 @@ pub(crate) async fn update(
     request: Request<rpc::UpdateUefiSettingsBaselineRequest>,
 ) -> Result<Response<rpc::UefiSettingsBaseline>, Status> {
     log_request_data(&request);
-    require_drivers_backend(api)?;
+    require_drivers_backend(api, WHAT)?;
 
     let updated_by = updated_by(request.extensions().get::<AuthContext>());
     let update = UpdateUefiSettingsBaseline::try_from(request.into_inner())?;
@@ -154,6 +163,8 @@ pub(crate) async fn update(
     let mut txn = api.txn_begin().await?;
     let current = find_for_update(&mut txn, &update.hardware_class).await?;
     refuse_fixed_settings(api, &mut txn, &update.hardware_class, &update.settings).await?;
+    refuse_dropping_profile_attributes(api, &mut txn, &update.hardware_class, &update.settings)
+        .await?;
     let expected_version = update.if_version_match.unwrap_or(current.version);
 
     let baseline = db::uefi_settings_baseline::update(
@@ -186,7 +197,7 @@ pub(crate) async fn delete(
     request: Request<rpc::DeleteUefiSettingsBaselineRequest>,
 ) -> Result<Response<rpc::DeleteUefiSettingsBaselineResponse>, Status> {
     log_request_data(&request);
-    require_drivers_backend(api)?;
+    require_drivers_backend(api, WHAT)?;
 
     let updated_by = updated_by(request.extensions().get::<AuthContext>());
     let delete = DeleteUefiSettingsBaseline::try_from(request.into_inner())?;
@@ -204,6 +215,7 @@ pub(crate) async fn delete(
         ))
         .into());
     }
+    refuse_baseline_delete_under_profiles(&mut txn, &delete.hardware_class).await?;
 
     db::uefi_settings_baseline::delete(&mut txn, &delete.hardware_class, expected_version).await?;
     let reverified = reverify_free_hosts(&mut txn, &delete.hardware_class).await?;
@@ -252,7 +264,7 @@ pub(crate) async fn fixed_settings(
     request: Request<rpc::GetUefiSettingsFixedSettingsRequest>,
 ) -> Result<Response<rpc::UefiSettingsFixedSettings>, Status> {
     log_request_data(&request);
-    require_drivers_backend(api)?;
+    require_drivers_backend(api, WHAT)?;
 
     let hardware_class = request.into_inner().hardware_class;
     validate_baseline_hardware_class(&hardware_class)
@@ -326,17 +338,19 @@ async fn wake(api: &Api, reverified: Vec<HostMachineId>) {
     }
 }
 
-fn require_drivers_backend(api: &Api) -> Result<(), Status> {
+/// Refuses `what` on a site that uses the libredfish BMC backend.
+pub(super) fn require_drivers_backend(api: &Api, what: &str) -> Result<(), Status> {
     match api.runtime_config.bmc_backend {
         BmcBackend::Drivers => Ok(()),
-        BmcBackend::Libredfish => Err(Status::unimplemented(
-            "UEFI settings baselines are not supported on this site: it uses the libredfish \
-             BMC backend; set bmc_backend = \"drivers\"",
-        )),
+        BmcBackend::Libredfish => Err(Status::unimplemented(format!(
+            "{what} are not supported on this site: it uses the libredfish BMC backend; set \
+             bmc_backend = \"drivers\""
+        ))),
     }
 }
 
-async fn require_recorded_class(
+/// Refuses a hardware class no explored endpoint reports.
+pub(super) async fn require_recorded_class(
     txn: &mut sqlx::PgConnection,
     hardware_class: &str,
 ) -> Result<(), CarbideError> {
@@ -370,45 +384,99 @@ async fn class_fixed_settings(
     txn: &mut sqlx::PgConnection,
     hardware_class: &str,
 ) -> Result<FixedBiosSettings, CarbideError> {
+    let mut fixed = FixedBiosSettings::default();
+    for endpoint in class_endpoints(api, txn, hardware_class).await? {
+        fixed.extend(endpoint.fixed);
+    }
+    Ok(fixed)
+}
+
+/// What the drivers NICo selects for one explored endpoint of a hardware
+/// class do with UEFI settings.
+pub(crate) struct ClassEndpoint {
+    pub(crate) address: IpAddr,
+    /// The BIOS driver selection, as `nico-admin-cli site-explorer drivers` shows it.
+    pub(crate) bios: CapabilitySelection,
+    /// The common settings the BIOS driver maps; `None` when BIOS is unsupported.
+    pub(crate) mappings: Option<&'static [BiosSettingMapping]>,
+    /// The UEFI settings the BIOS, lockdown, console and boot order drivers own.
+    pub(crate) fixed: FixedBiosSettings,
+}
+
+/// The drivers of every explored endpoint of `hardware_class` that reports a
+/// service root, refusing a class where any capability writing UEFI settings
+/// has no resolvable driver.
+pub(crate) async fn class_endpoints(
+    api: &Api,
+    txn: &mut sqlx::PgConnection,
+    hardware_class: &str,
+) -> Result<Vec<ClassEndpoint>, CarbideError> {
     let rules = api
         .runtime_config
         .driver_rules()
         .map_err(|error| CarbideError::internal(error.to_string()))?;
-    let mut fixed = FixedBiosSettings::default();
+    let mut endpoints = Vec::new();
     for endpoint in
         db::explored_endpoints::find_by_hardware_class(&mut *txn, hardware_class).await?
     {
         let Some(service_root) = &endpoint.report.service_root else {
             continue;
         };
+        let unresolved = |capabilities: Vec<Capability>, cause: String| {
+            unresolved_class_drivers(
+                hardware_class,
+                endpoint.address,
+                service_root,
+                capabilities,
+                &cause,
+            )
+        };
         let identity = bmc_runtime::platform_identity(&endpoint.report);
-        let endpoint_fixed = Drivers::select(&rules, &identity)
-            .map_err(|error| (vec![selection_capability(&error)], error.to_string()))
-            .and_then(|selection| {
-                SelectedDrivers::<RedfishBmc>::resolve(&selection.drivers)
-                    .fixed_bios_attributes()
-                    .map_err(|unresolved| {
-                        (unresolved.capabilities().collect(), unresolved.to_string())
-                    })
-            })
-            .map_err(|(capabilities, cause)| {
-                let capabilities: Vec<&str> =
-                    capabilities.into_iter().map(Capability::as_str).collect();
-                CarbideError::FailedPrecondition(format!(
-                    "cannot tell which UEFI settings NICo's drivers own on hardware class \
-                     '{hardware_class}': {}",
-                    unresolved_drivers_reason(
-                        endpoint.address,
-                        service_root.vendor.as_deref(),
-                        service_root.product.as_deref(),
-                        &capabilities,
-                        &cause,
-                    )
-                ))
+        let selection = Drivers::select(&rules, &identity)
+            .map_err(|error| unresolved(vec![selection_capability(&error)], error.to_string()))?;
+        let drivers = SelectedDrivers::<RedfishBmc>::resolve(&selection.drivers);
+        let fixed = drivers
+            .fixed_bios_attributes()
+            .map_err(|unresolved_drivers| {
+                unresolved(
+                    unresolved_drivers.capabilities().collect(),
+                    unresolved_drivers.to_string(),
+                )
             })?;
-        fixed.extend(endpoint_fixed);
+        let mappings = match drivers.bios() {
+            Ok(bios) => Some(bios.setting_mappings()),
+            Err(CatalogError::Unsupported { .. }) => None,
+            Err(error) => return Err(unresolved(vec![Capability::Bios], error.to_string())),
+        };
+        endpoints.push(ClassEndpoint {
+            address: endpoint.address,
+            bios: selection.drivers.get(Capability::Bios).clone(),
+            mappings,
+            fixed,
+        });
     }
-    Ok(fixed)
+    Ok(endpoints)
+}
+
+fn unresolved_class_drivers(
+    hardware_class: &str,
+    address: IpAddr,
+    service_root: &ServiceRoot,
+    capabilities: Vec<Capability>,
+    cause: &str,
+) -> CarbideError {
+    let capabilities: Vec<&str> = capabilities.into_iter().map(Capability::as_str).collect();
+    CarbideError::FailedPrecondition(format!(
+        "cannot tell which UEFI settings NICo's drivers own on hardware class \
+         '{hardware_class}': {}",
+        unresolved_drivers_reason(
+            address,
+            service_root.vendor.as_deref(),
+            service_root.product.as_deref(),
+            &capabilities,
+            cause,
+        )
+    ))
 }
 
 fn selection_capability(error: &SelectError) -> Capability {

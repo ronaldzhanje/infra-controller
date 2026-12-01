@@ -113,6 +113,7 @@ pub(super) mod tpm_ca;
 pub(super) mod uefi;
 pub(super) mod uefi_credential_rotation;
 pub(super) mod uefi_settings_baseline;
+pub(super) mod uefi_settings_profile;
 mod utils;
 mod vni;
 pub(super) mod vpc;

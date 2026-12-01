@@ -35,14 +35,14 @@ mod selection;
 mod transport;
 
 pub use capabilities::{
-    Accounts, Attestation, Bios, BiosAttributePattern, BiosDiff, BiosSettings, BiosStatus,
-    BmcControl, BootInterfaceSelector, BootOrder, BootOrderStatus, BootProgress, BootProgressTypes,
-    Console, ConsoleFallback, ConsoleSpec, ConsoleSpecError, ConsoleState, ConsoleStatus, Dpu,
-    DpuStatus, EscapeSeq, EvidenceProgress, Firmware, FirmwareComponent, FirmwareUpload,
-    FixedBiosSettings, HostPrivilegeLevel, Lockdown, LockdownDesiredState, LockdownScope,
-    LockdownState, LockdownStatus, ManagerSettings, ManagerSettingsDiff, ManagerSettingsStatus,
-    NicMode, NonEmptyBytes, NonEmptyBytesError, Power, RshimState, SecureBoot, SecureBootStatus,
-    SshShellSpec, Storage, SuperNic, TimeStatus,
+    Accounts, Attestation, Bios, BiosAttributePattern, BiosDiff, BiosSettingMapping, BiosSettings,
+    BiosStatus, BiosValue, BmcControl, BootInterfaceSelector, BootOrder, BootOrderStatus,
+    BootProgress, BootProgressTypes, CommonBiosSetting, Console, ConsoleFallback, ConsoleSpec,
+    ConsoleSpecError, ConsoleState, ConsoleStatus, Dpu, DpuStatus, EscapeSeq, EvidenceProgress,
+    Firmware, FirmwareComponent, FirmwareUpload, FixedBiosSettings, HostPrivilegeLevel, Lockdown,
+    LockdownDesiredState, LockdownScope, LockdownState, LockdownStatus, ManagerSettings,
+    ManagerSettingsDiff, ManagerSettingsStatus, NicMode, NonEmptyBytes, NonEmptyBytesError, Power,
+    RshimState, SecureBoot, SecureBootStatus, SshShellSpec, Storage, SuperNic, TimeStatus,
 };
 pub use error::{AuthError, PlatformError};
 pub use identity::{

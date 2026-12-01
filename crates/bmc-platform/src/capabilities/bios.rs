@@ -16,6 +16,7 @@
  */
 
 use std::collections::BTreeMap;
+use std::fmt;
 
 use async_trait::async_trait;
 use nv_redfish::core::Bmc;
@@ -69,6 +70,139 @@ impl BiosAttributePattern {
             Self::Prefix(pattern) => name.starts_with(pattern),
             Self::Contains(pattern) => name.contains(pattern),
         }
+    }
+}
+
+/// Writes the name, with `*` for the text a prefix or contains pattern leaves open.
+impl fmt::Display for BiosAttributePattern {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Exact(name) => write!(formatter, "{name}"),
+            Self::Prefix(prefix) => write!(formatter, "{prefix}*"),
+            Self::Contains(text) => write!(formatter, "*{text}*"),
+        }
+    }
+}
+
+/// A UEFI setting profiles name the same way on every platform. Each BIOS
+/// driver maps it to its own attribute and values.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum CommonBiosSetting {
+    /// Memory NUMA zones per CPU socket, a whole number: NPS on AMD, SNC on Intel.
+    NumaZonesPerSocket,
+    /// Grace extended GPU memory (EGM) on GB200 and GB300, true or false.
+    GraceEgm,
+}
+
+impl CommonBiosSetting {
+    /// Every common setting.
+    pub const ALL: [Self; 2] = [Self::NumaZonesPerSocket, Self::GraceEgm];
+
+    /// The name profiles use for this setting.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::NumaZonesPerSocket => "numa_zones_per_socket",
+            Self::GraceEgm => "grace_egm",
+        }
+    }
+
+    /// The common setting profiles call `name`, if any.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|setting| setting.as_str() == name)
+    }
+
+    /// Whether `value` has the type this setting takes.
+    pub fn takes(self, value: &Value) -> bool {
+        match self {
+            Self::NumaZonesPerSocket => value.as_i64().is_some_and(|zones| zones > 0),
+            Self::GraceEgm => value.is_boolean(),
+        }
+    }
+
+    /// The values this setting takes, as error messages name them.
+    pub const fn value_description(self) -> &'static str {
+        match self {
+            Self::NumaZonesPerSocket => "a whole number of NUMA zones per socket",
+            Self::GraceEgm => "true or false",
+        }
+    }
+}
+
+impl fmt::Display for CommonBiosSetting {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+/// A value in a driver's mapping table.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BiosValue {
+    /// A string, such as an enumeration member.
+    Text(&'static str),
+    /// A boolean.
+    Bool(bool),
+    /// An integer, which also matches a numeric string.
+    Integer(i64),
+}
+
+impl BiosValue {
+    /// Whether `value` holds this value.
+    pub fn matches(self, value: &Value) -> bool {
+        match self {
+            Self::Text(expected) => value.as_str() == Some(expected),
+            Self::Bool(expected) => value.as_bool() == Some(expected),
+            Self::Integer(expected) => {
+                value.as_i64().or_else(|| value.as_str()?.parse().ok()) == Some(expected)
+            }
+        }
+    }
+}
+
+impl From<BiosValue> for Value {
+    fn from(value: BiosValue) -> Self {
+        match value {
+            BiosValue::Text(text) => Value::from(text),
+            BiosValue::Bool(flag) => Value::from(flag),
+            BiosValue::Integer(number) => Value::from(number),
+        }
+    }
+}
+
+/// Writes the value as JSON, so a string is quoted.
+impl fmt::Display for BiosValue {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}", Value::from(*self))
+    }
+}
+
+/// How a BIOS driver writes one common setting: the attribute it sets and the
+/// attribute value for each common value it supports.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BiosSettingMapping {
+    /// The common setting.
+    pub setting: CommonBiosSetting,
+    /// The attribute the driver writes; a prefix or contains pattern where the
+    /// BIOS adds a suffix to the name.
+    pub attribute: BiosAttributePattern,
+    /// Each common value the driver supports, with the attribute value it writes.
+    pub values: &'static [(BiosValue, BiosValue)],
+}
+
+impl BiosSettingMapping {
+    /// The attribute value for the common `value`; `None` when the driver
+    /// does not map that value.
+    pub fn attribute_value(&self, value: &Value) -> Option<BiosValue> {
+        self.values
+            .iter()
+            .find(|(common, _)| common.matches(value))
+            .map(|(_, attribute)| *attribute)
+    }
+
+    /// The common values the driver maps, in table order.
+    pub fn common_values(&self) -> impl Iterator<Item = BiosValue> + '_ {
+        self.values.iter().map(|(common, _)| *common)
     }
 }
 
@@ -132,6 +266,12 @@ pub trait Bios<B: Bmc>: Send + Sync {
     /// The BIOS attributes this driver writes itself; the default is empty.
     fn fixed_settings(&self) -> FixedBiosSettings {
         FixedBiosSettings::default()
+    }
+
+    /// The common settings this driver maps to its own attributes, at most one
+    /// mapping per setting; the default maps none.
+    fn setting_mappings(&self) -> &'static [BiosSettingMapping] {
+        &[]
     }
 
     /// Stages the platform's BIOS settings and `profile` for the next reset,
@@ -263,6 +403,98 @@ mod tests {
         assert!(settings.covers("SerialComm"));
         assert!(!FixedBiosSettings::default().covers("BootMode"));
         assert!(FixedBiosSettings::default().is_empty());
+    }
+
+    #[test]
+    fn patterns_display_the_open_text_as_a_star() {
+        assert_eq!(BiosAttributePattern::Exact("EGM").to_string(), "EGM");
+        assert_eq!(BiosAttributePattern::Prefix("SNC_").to_string(), "SNC_*");
+        assert_eq!(
+            BiosAttributePattern::Contains("OptionROM").to_string(),
+            "*OptionROM*"
+        );
+    }
+
+    #[test]
+    fn common_settings_round_trip_their_names() {
+        for setting in CommonBiosSetting::ALL {
+            assert_eq!(
+                CommonBiosSetting::from_name(setting.as_str()),
+                Some(setting)
+            );
+            assert_eq!(setting.to_string(), setting.as_str());
+        }
+        assert_eq!(CommonBiosSetting::from_name("NumaZonesPerSocket"), None);
+        assert_eq!(CommonBiosSetting::from_name(""), None);
+    }
+
+    #[test]
+    fn common_settings_take_only_their_own_value_type() {
+        value_scenarios!(run = |(setting, value): (CommonBiosSetting, Value)| setting.takes(&value);
+            "NUMA zones per socket" {
+                (CommonBiosSetting::NumaZonesPerSocket, Value::from(1)) => true,
+                (CommonBiosSetting::NumaZonesPerSocket, Value::from(4)) => true,
+                (CommonBiosSetting::NumaZonesPerSocket, Value::from(0)) => false,
+                (CommonBiosSetting::NumaZonesPerSocket, Value::from(-2)) => false,
+                (CommonBiosSetting::NumaZonesPerSocket, Value::from("4")) => false,
+                (CommonBiosSetting::NumaZonesPerSocket, Value::from(true)) => false,
+            }
+            "Grace EGM" {
+                (CommonBiosSetting::GraceEgm, Value::from(true)) => true,
+                (CommonBiosSetting::GraceEgm, Value::from(false)) => true,
+                (CommonBiosSetting::GraceEgm, Value::from("true")) => false,
+                (CommonBiosSetting::GraceEgm, Value::from(1)) => false,
+            }
+        );
+    }
+
+    #[test]
+    fn values_match_their_own_json_form() {
+        value_scenarios!(run = |(expected, actual): (BiosValue, Value)| expected.matches(&actual);
+            "text" {
+                (BiosValue::Text("SNC2"), Value::from("SNC2")) => true,
+                (BiosValue::Text("SNC2"), Value::from("snc2")) => false,
+                (BiosValue::Text("1"), Value::from(1)) => false,
+            }
+            "boolean" {
+                (BiosValue::Bool(true), Value::from(true)) => true,
+                (BiosValue::Bool(true), Value::from("true")) => false,
+            }
+            "integer" {
+                (BiosValue::Integer(4), Value::from(4)) => true,
+                (BiosValue::Integer(4), Value::from("4")) => true,
+                (BiosValue::Integer(4), Value::from(2)) => false,
+            }
+        );
+        for value in [
+            BiosValue::Text("Disabled"),
+            BiosValue::Bool(false),
+            BiosValue::Integer(2),
+        ] {
+            assert!(value.matches(&Value::from(value)), "{value}");
+        }
+        assert_eq!(BiosValue::Text("2-Way").to_string(), "\"2-Way\"");
+    }
+
+    #[test]
+    fn a_mapping_names_the_attribute_value_for_each_common_value() {
+        let mapping = BiosSettingMapping {
+            setting: CommonBiosSetting::NumaZonesPerSocket,
+            attribute: BiosAttributePattern::Prefix("SNC_"),
+            values: &[
+                (BiosValue::Integer(1), BiosValue::Text("Disable")),
+                (BiosValue::Integer(2), BiosValue::Text("Enable SNC2")),
+            ],
+        };
+        assert_eq!(
+            mapping.attribute_value(&Value::from(2)),
+            Some(BiosValue::Text("Enable SNC2"))
+        );
+        assert_eq!(mapping.attribute_value(&Value::from(4)), None);
+        assert_eq!(
+            mapping.common_values().collect::<Vec<_>>(),
+            [BiosValue::Integer(1), BiosValue::Integer(2)]
+        );
     }
 
     #[test]

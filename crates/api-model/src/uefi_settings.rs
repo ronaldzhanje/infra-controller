@@ -31,6 +31,10 @@ use crate::site_explorer::is_unidentified_hardware_class;
 pub const MAX_UEFI_SETTINGS: usize = 512;
 pub const MAX_UEFI_SETTING_NAME_BYTES: usize = 128;
 pub const MAX_UEFI_SETTING_STRING_BYTES: usize = 256;
+/// The longest profile name, in bytes.
+pub const MAX_UEFI_SETTINGS_PROFILE_NAME_BYTES: usize = 63;
+/// The most hardware classes one profile supports.
+pub const MAX_UEFI_SETTINGS_PROFILE_HARDWARE_CLASSES: usize = 64;
 
 /// UEFI settings by attribute name, as a baseline stores them.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -41,22 +45,7 @@ pub struct UefiSettingsDocument {
 impl UefiSettingsDocument {
     /// Checks the number of settings, their names and their values.
     pub fn validate(&self) -> Result<(), ConfigValidationError> {
-        if self.attributes.is_empty() {
-            return Err(ConfigValidationError::invalid_value(
-                "a UEFI settings baseline needs at least one setting",
-            ));
-        }
-        if self.attributes.len() > MAX_UEFI_SETTINGS {
-            return Err(ConfigValidationError::invalid_value(format!(
-                "a UEFI settings baseline holds at most {MAX_UEFI_SETTINGS} settings, not {}",
-                self.attributes.len()
-            )));
-        }
-        for (name, value) in &self.attributes {
-            validate_setting_name(name)?;
-            validate_setting_value(name, value)?;
-        }
-        Ok(())
+        validate_settings("a UEFI settings baseline", &self.attributes)
     }
 
     /// The `keys` this document does not set.
@@ -65,6 +54,43 @@ impl UefiSettingsDocument {
             .filter(|key| !self.attributes.contains_key(*key))
             .collect()
     }
+}
+
+/// UEFI settings by common name, as a profile stores them.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CommonUefiSettings {
+    pub settings: BTreeMap<String, Value>,
+}
+
+impl CommonUefiSettings {
+    /// Checks the number of settings, their names and their values. Whether
+    /// each name is a common setting is the API's to judge, since the drivers
+    /// own the list.
+    pub fn validate(&self) -> Result<(), ConfigValidationError> {
+        validate_settings("a UEFI settings profile", &self.settings)
+    }
+}
+
+fn validate_settings(
+    what: &str,
+    settings: &BTreeMap<String, Value>,
+) -> Result<(), ConfigValidationError> {
+    if settings.is_empty() {
+        return Err(ConfigValidationError::invalid_value(format!(
+            "{what} needs at least one setting"
+        )));
+    }
+    if settings.len() > MAX_UEFI_SETTINGS {
+        return Err(ConfigValidationError::invalid_value(format!(
+            "{what} holds at most {MAX_UEFI_SETTINGS} settings, not {}",
+            settings.len()
+        )));
+    }
+    for (name, value) in settings {
+        validate_setting_name(name)?;
+        validate_setting_value(name, value)?;
+    }
+    Ok(())
 }
 
 fn validate_setting_name(name: &str) -> Result<(), ConfigValidationError> {
@@ -130,6 +156,55 @@ pub fn uncovered_profile_keys<'a>(
     )
 }
 
+/// Checks that `name` is 1 to [`MAX_UEFI_SETTINGS_PROFILE_NAME_BYTES`] bytes
+/// of lowercase letters, digits and `-`, starting and ending with a letter or
+/// digit.
+pub fn validate_profile_name(name: &str) -> Result<(), ConfigValidationError> {
+    let well_formed = (1..=MAX_UEFI_SETTINGS_PROFILE_NAME_BYTES).contains(&name.len())
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        && !name.starts_with('-')
+        && !name.ends_with('-');
+    if well_formed {
+        return Ok(());
+    }
+    Err(ConfigValidationError::invalid_value(format!(
+        "UEFI settings profile name '{}' must be 1 to {MAX_UEFI_SETTINGS_PROFILE_NAME_BYTES} \
+         bytes of lowercase letters, digits and '-', starting and ending with a letter or digit",
+        name.escape_debug()
+    )))
+}
+
+/// Checks that a profile names 1 to [`MAX_UEFI_SETTINGS_PROFILE_HARDWARE_CLASSES`]
+/// distinct, identified hardware classes.
+pub fn validate_profile_hardware_classes(
+    hardware_classes: &[String],
+) -> Result<(), ConfigValidationError> {
+    if hardware_classes.is_empty() {
+        return Err(ConfigValidationError::invalid_value(
+            "a UEFI settings profile needs at least one hardware class",
+        ));
+    }
+    if hardware_classes.len() > MAX_UEFI_SETTINGS_PROFILE_HARDWARE_CLASSES {
+        return Err(ConfigValidationError::invalid_value(format!(
+            "a UEFI settings profile supports at most \
+             {MAX_UEFI_SETTINGS_PROFILE_HARDWARE_CLASSES} hardware classes, not {}",
+            hardware_classes.len()
+        )));
+    }
+    let mut seen = BTreeSet::new();
+    for hardware_class in hardware_classes {
+        validate_baseline_hardware_class(hardware_class)?;
+        if !seen.insert(hardware_class.as_str()) {
+            return Err(ConfigValidationError::invalid_value(format!(
+                "hardware class '{hardware_class}' is listed more than once"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// The UEFI settings baseline stored for one hardware class.
 #[derive(Clone, Debug, FromRow)]
 pub struct UefiSettingsBaseline {
@@ -160,6 +235,44 @@ pub struct UpdateUefiSettingsBaseline {
 #[derive(Clone, Debug)]
 pub struct DeleteUefiSettingsBaseline {
     pub hardware_class: String,
+    pub if_version_match: Option<ConfigVersion>,
+}
+
+/// A UEFI settings profile: settings by common name for the hardware classes
+/// it supports.
+#[derive(Clone, Debug, FromRow)]
+pub struct UefiSettingsProfile {
+    pub name: String,
+    pub version: ConfigVersion,
+    /// Sorted hardware classes.
+    pub hardware_classes: Vec<String>,
+    #[sqlx(json)]
+    pub settings: CommonUefiSettings,
+    pub updated_at: DateTime<Utc>,
+    pub updated_by: String,
+}
+
+/// A request to create a profile.
+#[derive(Clone, Debug)]
+pub struct NewUefiSettingsProfile {
+    pub name: String,
+    pub hardware_classes: Vec<String>,
+    pub settings: CommonUefiSettings,
+}
+
+/// A request to replace a profile's hardware classes and settings.
+#[derive(Clone, Debug)]
+pub struct UpdateUefiSettingsProfile {
+    pub name: String,
+    pub hardware_classes: Vec<String>,
+    pub settings: CommonUefiSettings,
+    pub if_version_match: Option<ConfigVersion>,
+}
+
+/// A request to delete a profile.
+#[derive(Clone, Debug)]
+pub struct DeleteUefiSettingsProfile {
+    pub name: String,
     pub if_version_match: Option<ConfigVersion>,
 }
 
@@ -254,6 +367,84 @@ mod tests {
                 "" => false,
             }
         );
+    }
+
+    #[test]
+    fn profile_settings_hold_named_strings_booleans_and_integers() {
+        let profile = |settings: Value| CommonUefiSettings {
+            settings: serde_json::from_value(settings).expect("an object"),
+        };
+        assert!(
+            profile(json!({"numa_zones_per_socket": 4, "grace_egm": false}))
+                .validate()
+                .is_ok()
+        );
+        for refused in [
+            json!({}),
+            json!({"numa_zones_per_socket": 1.5}),
+            json!({"grace_egm": null}),
+            json!({"has space": true}),
+        ] {
+            assert!(profile(refused.clone()).validate().is_err(), "{refused}");
+        }
+        assert_eq!(
+            profile(json!({})).validate().unwrap_err().to_string(),
+            "invalid value: a UEFI settings profile needs at least one setting"
+        );
+    }
+
+    #[test]
+    fn profile_names_are_lowercase_words_joined_by_dashes() {
+        value_scenarios!(run = |name: &str| validate_profile_name(name).is_ok();
+            "accepted" {
+                "numa-4-zones" => true,
+                "egm-off" => true,
+                "a" => true,
+                "7" => true,
+            }
+            "refused" {
+                "" => false,
+                "-numa" => false,
+                "numa-" => false,
+                "Numa" => false,
+                "numa_4" => false,
+                "numa 4" => false,
+                "numa.4" => false,
+            }
+        );
+        let longest = "n".repeat(MAX_UEFI_SETTINGS_PROFILE_NAME_BYTES);
+        assert!(validate_profile_name(&longest).is_ok());
+        assert!(validate_profile_name(&format!("{longest}n")).is_err());
+    }
+
+    #[test]
+    fn profiles_support_distinct_identified_hardware_classes() {
+        let classes =
+            |names: &[&str]| -> Vec<String> { names.iter().map(|name| name.to_string()).collect() };
+        assert!(
+            validate_profile_hardware_classes(&classes(&[
+                "dell-inc_poweredge-r750",
+                "lenovo_thinksystem-sr680a-v3",
+            ]))
+            .is_ok()
+        );
+        for refused in [
+            classes(&[]),
+            classes(&["any"]),
+            classes(&["unknown_nomodel"]),
+            classes(&["Dell_R750"]),
+            classes(&["dell-inc_poweredge-r750", "dell-inc_poweredge-r750"]),
+        ] {
+            assert!(
+                validate_profile_hardware_classes(&refused).is_err(),
+                "{refused:?}"
+            );
+        }
+        let too_many: Vec<String> = (0..=MAX_UEFI_SETTINGS_PROFILE_HARDWARE_CLASSES)
+            .map(|index| format!("vendor_model-{index}"))
+            .collect();
+        assert!(validate_profile_hardware_classes(&too_many).is_err());
+        assert!(validate_profile_hardware_classes(&too_many[1..]).is_ok());
     }
 
     #[test]
