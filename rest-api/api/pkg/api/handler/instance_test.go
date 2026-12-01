@@ -32,6 +32,8 @@ import (
 	tp "go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/workflow"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"gopkg.in/yaml.v3"
 
 	"github.com/NVIDIA/infra-controller/rest-api/api/internal/config"
@@ -4564,6 +4566,82 @@ func TestCreateInstanceHandler_Handle(t *testing.T) {
 					} else {
 						assert.Empty(t, instances)
 					}
+				},
+			},
+		})
+	}
+
+	uefiSettingsProfileRefusal := "UEFI settings profile 'numa-two-zones' cannot be applied to machine fm100ht: it does not support the machine's hardware class 'dell-inc_poweredge-r750'; pick a profile that lists 'dell-inc_poweredge-r750', or add 'dell-inc_poweredge-r750' to 'numa-two-zones'"
+	for _, scenario := range []struct {
+		name      string
+		coreErr   error
+		status    int
+		wantError string
+	}{
+		{
+			name:   "UEFI settings profile reaches Core and is stored",
+			status: http.StatusCreated,
+		},
+		{
+			name:      "Core refusal of the UEFI settings profile keeps its message",
+			coreErr:   workflowFailure(swe.WrapErr(status.Error(codes.FailedPrecondition, uefiSettingsProfileRefusal))),
+			status:    http.StatusPreconditionFailed,
+			wantError: uefiSettingsProfileRefusal,
+		},
+	} {
+		var selected *cdbm.Machine
+		var siteClient *tmocks.Client
+		var sent *corev1.InstanceAllocationRequest
+		tests = append(tests, testCase{
+			name:   scenario.name,
+			fields: fields{dbSession: dbSession, tc: tc, cfg: cfg},
+			args: args{
+				reqData:  &model.APIInstanceCreateRequest{},
+				reqOrg:   tnOrg,
+				reqUser:  tnu1,
+				respCode: scenario.status,
+				prepareReq: func(t *testing.T, req *model.APIInstanceCreateRequest) {
+					selected = testInstanceBuildMachine(t, dbSession, ip.ID, st1.ID, cutil.GetPtr(false), nil)
+					*req = model.APIInstanceCreateRequest{
+						Name:                uuid.NewString(),
+						TenantID:            tn1.ID.String(),
+						VpcID:               vpc1.ID.String(),
+						MachineID:           &selected.ID,
+						IpxeScript:          cutil.GetPtr(common.DefaultIpxeScript),
+						Interfaces:          []model.APIInterfaceCreateOrUpdateRequest{{SubnetID: cutil.GetPtr(subnet1.ID.String())}},
+						UefiSettingsProfile: cutil.GetPtr("numa-two-zones"),
+					}
+					siteClient = &tmocks.Client{}
+					previous := scp.IDClientMap[st1.ID.String()]
+					scp.IDClientMap[st1.ID.String()] = siteClient
+					t.Cleanup(func() { scp.IDClientMap[st1.ID.String()] = previous })
+					run := &tmocks.WorkflowRun{}
+					run.On("GetID").Return(uuid.NewString())
+					run.On("Get", mock.Anything, mock.Anything).Return(scenario.coreErr)
+					siteClient.On("ExecuteWorkflow", mock.Anything, mock.Anything, "CreateInstanceV2", mock.MatchedBy(func(request *corev1.InstanceAllocationRequest) bool {
+						sent = request
+						return true
+					})).Return(run, nil).Once()
+				},
+				afterHandle: func(t *testing.T, rec *httptest.ResponseRecorder) {
+					siteClient.AssertExpectations(t)
+					require.NotNil(t, sent)
+					assert.Equal(t, cutil.GetPtr("numa-two-zones"), sent.GetConfig().UefiSettingsProfile)
+					instances, _, err := cdbm.NewInstanceDAO(dbSession).GetAll(ctx, nil, cdbm.InstanceFilterInput{MachineIDs: []string{selected.ID}}, cdbp.PageInput{}, nil)
+					require.NoError(t, err)
+					if scenario.status != http.StatusCreated {
+						assert.Contains(t, rec.Body.String(), scenario.wantError)
+						assert.NotContains(t, rec.Body.String(), "Do not retry automatically.")
+						assert.Empty(t, instances)
+						return
+					}
+					require.Len(t, instances, 1)
+					assert.Equal(t, cutil.GetPtr("numa-two-zones"), instances[0].UefiSettingsProfile)
+					assert.Nil(t, instances[0].UefiSettingsStatus)
+					var response model.APIInstance
+					require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+					assert.Equal(t, cutil.GetPtr("numa-two-zones"), response.UefiSettingsProfile)
+					assert.Nil(t, response.UefiSettings)
 				},
 			},
 		})

@@ -42,6 +42,7 @@ func TestNewAPIRoutes(t *testing.T) {
 		"credential":                4,
 		"measured-boot":             6,
 		"uefi-settings-baseline":    6,
+		"uefi-settings-profile":     5,
 		"site-explorer":             2,
 		"service-account":           1,
 		"infrastructure-provider":   4,
@@ -250,6 +251,12 @@ func TestNewAPIRoutes(t *testing.T) {
 			assertRouteExists(t, got, http.MethodGet, uefiSettingsBaselinePath+"/:hardwareClass/fixed")
 			assertRouteExists(t, got, http.MethodPatch, uefiSettingsBaselinePath+"/:hardwareClass")
 			assertRouteExists(t, got, http.MethodDelete, uefiSettingsBaselinePath+"/:hardwareClass")
+			uefiSettingsProfilePath := "/org/:orgName/" + cfg.GetAPIName() + "/uefi-settings-profile"
+			assertRouteExists(t, got, http.MethodPost, uefiSettingsProfilePath)
+			assertRouteExists(t, got, http.MethodGet, uefiSettingsProfilePath)
+			assertRouteExists(t, got, http.MethodGet, uefiSettingsProfilePath+"/:name")
+			assertRouteExists(t, got, http.MethodPatch, uefiSettingsProfilePath+"/:name")
+			assertRouteExists(t, got, http.MethodDelete, uefiSettingsProfilePath+"/:name")
 			credentialRotationPath := "/org/:orgName/" + cfg.GetAPIName() + "/credential/rotation"
 			assertRouteExists(t, got, http.MethodPost, credentialRotationPath)
 			assertRouteExists(t, got, http.MethodGet, credentialRotationPath)

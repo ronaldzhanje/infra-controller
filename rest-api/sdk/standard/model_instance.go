@@ -51,6 +51,10 @@ type Instance struct {
 	NetworkSecurityGroupId NullableString `json:"networkSecurityGroupId,omitempty"`
 	// External power provisioning profile associated with the Instance.
 	PowerProfile NullableString `json:"powerProfile,omitempty"`
+	// Name of the UEFI settings profile the Instance was created with, or null when it has none.
+	UefiSettingsProfile NullableString `json:"uefiSettingsProfile,omitempty"`
+	// The UEFI settings the Instance holds and how its Machine compares with them, as the Site last reported. Null when the Instance has no UEFI settings profile, or before the Site first reports it.
+	UefiSettings NullableInstanceUefiSettings `json:"uefiSettings,omitempty"`
 	// Network Security Group propagation details. Null when no details are available, including when no Network Security Group is attached or inherited.
 	NetworkSecurityGroupPropagationDetails NullableNetworkSecurityGroupPropagationDetails `json:"networkSecurityGroupPropagationDetails"`
 	// Indicates if the Network Security Group is inherited from VPC
@@ -601,6 +605,92 @@ func (o *Instance) SetPowerProfileNil() {
 // UnsetPowerProfile ensures that no value is present for PowerProfile, not even an explicit nil
 func (o *Instance) UnsetPowerProfile() {
 	o.PowerProfile.Unset()
+}
+
+// GetUefiSettingsProfile returns the UefiSettingsProfile field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *Instance) GetUefiSettingsProfile() string {
+	if o == nil || IsNil(o.UefiSettingsProfile.Get()) {
+		var ret string
+		return ret
+	}
+	return *o.UefiSettingsProfile.Get()
+}
+
+// GetUefiSettingsProfileOk returns a tuple with the UefiSettingsProfile field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *Instance) GetUefiSettingsProfileOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.UefiSettingsProfile.Get(), o.UefiSettingsProfile.IsSet()
+}
+
+// HasUefiSettingsProfile returns a boolean if a field has been set.
+func (o *Instance) HasUefiSettingsProfile() bool {
+	if o != nil && o.UefiSettingsProfile.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetUefiSettingsProfile gets a reference to the given NullableString and assigns it to the UefiSettingsProfile field.
+func (o *Instance) SetUefiSettingsProfile(v string) {
+	o.UefiSettingsProfile.Set(&v)
+}
+
+// SetUefiSettingsProfileNil sets the value for UefiSettingsProfile to be an explicit nil
+func (o *Instance) SetUefiSettingsProfileNil() {
+	o.UefiSettingsProfile.Set(nil)
+}
+
+// UnsetUefiSettingsProfile ensures that no value is present for UefiSettingsProfile, not even an explicit nil
+func (o *Instance) UnsetUefiSettingsProfile() {
+	o.UefiSettingsProfile.Unset()
+}
+
+// GetUefiSettings returns the UefiSettings field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *Instance) GetUefiSettings() InstanceUefiSettings {
+	if o == nil || IsNil(o.UefiSettings.Get()) {
+		var ret InstanceUefiSettings
+		return ret
+	}
+	return *o.UefiSettings.Get()
+}
+
+// GetUefiSettingsOk returns a tuple with the UefiSettings field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *Instance) GetUefiSettingsOk() (*InstanceUefiSettings, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.UefiSettings.Get(), o.UefiSettings.IsSet()
+}
+
+// HasUefiSettings returns a boolean if a field has been set.
+func (o *Instance) HasUefiSettings() bool {
+	if o != nil && o.UefiSettings.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetUefiSettings gets a reference to the given NullableInstanceUefiSettings and assigns it to the UefiSettings field.
+func (o *Instance) SetUefiSettings(v InstanceUefiSettings) {
+	o.UefiSettings.Set(&v)
+}
+
+// SetUefiSettingsNil sets the value for UefiSettings to be an explicit nil
+func (o *Instance) SetUefiSettingsNil() {
+	o.UefiSettings.Set(nil)
+}
+
+// UnsetUefiSettings ensures that no value is present for UefiSettings, not even an explicit nil
+func (o *Instance) UnsetUefiSettings() {
+	o.UefiSettings.Unset()
 }
 
 // GetNetworkSecurityGroupPropagationDetails returns the NetworkSecurityGroupPropagationDetails field value
@@ -1468,6 +1558,12 @@ func (o Instance) ToMap() (map[string]interface{}, error) {
 	}
 	if o.PowerProfile.IsSet() {
 		toSerialize["powerProfile"] = o.PowerProfile.Get()
+	}
+	if o.UefiSettingsProfile.IsSet() {
+		toSerialize["uefiSettingsProfile"] = o.UefiSettingsProfile.Get()
+	}
+	if o.UefiSettings.IsSet() {
+		toSerialize["uefiSettings"] = o.UefiSettings.Get()
 	}
 	toSerialize["networkSecurityGroupPropagationDetails"] = o.NetworkSecurityGroupPropagationDetails.Get()
 	if !IsNil(o.NetworkSecurityGroupInherited) {

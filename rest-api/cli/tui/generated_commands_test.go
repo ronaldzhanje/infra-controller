@@ -758,6 +758,9 @@ func TestGeneratedPathResourcePolicy_CoversEveryParameter(t *testing.T) {
 		"uefi-settings-baseline fixed get|hardwareClass",
 		"uefi-settings-baseline get|hardwareClass",
 		"uefi-settings-baseline update|hardwareClass",
+		"uefi-settings-profile delete|name",
+		"uefi-settings-profile get|name",
+		"uefi-settings-profile update|name",
 	}, freeForm)
 }
 

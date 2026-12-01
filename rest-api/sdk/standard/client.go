@@ -145,6 +145,8 @@ type APIClient struct {
 
 	UEFISettingsBaselineAPI *UEFISettingsBaselineAPIService
 
+	UEFISettingsProfileAPI *UEFISettingsProfileAPIService
+
 	UserAPI *UserAPIService
 
 	VPCAPI *VPCAPIService
@@ -217,6 +219,7 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.TrayAPI = (*TrayAPIService)(&c.common)
 	c.UEFICredentialAPI = (*UEFICredentialAPIService)(&c.common)
 	c.UEFISettingsBaselineAPI = (*UEFISettingsBaselineAPIService)(&c.common)
+	c.UEFISettingsProfileAPI = (*UEFISettingsProfileAPIService)(&c.common)
 	c.UserAPI = (*UserAPIService)(&c.common)
 	c.VPCAPI = (*VPCAPIService)(&c.common)
 	c.VPCPeeringAPI = (*VPCPeeringAPIService)(&c.common)

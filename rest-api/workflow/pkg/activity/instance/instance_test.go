@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/google/uuid"
@@ -329,6 +330,28 @@ func TestManageInstance_UpdateInstancesInDBVpcSelectionInventory(t *testing.T) {
 		nilConfigInstance.ID,
 	)
 	require.NoError(t, err)
+	existingUefiSettingsStatus := `{"profile":"existing-profile","phase":"INSTANCE_UEFI_SETTINGS_PHASE_APPLIED"}`
+	for _, instanceID := range []uuid.UUID{deviceInstance.ID, nilConfigInstance.ID} {
+		_, err = dbSession.DB.Exec(
+			"UPDATE instance SET uefi_settings_profile = ?, uefi_settings_status = ?, updated = ? WHERE id = ?",
+			"existing-profile",
+			existingUefiSettingsStatus,
+			time.Now().Add(-time.Duration(cutil.DefaultInventoryReceiptInterval)*2),
+			instanceID,
+		)
+		require.NoError(t, err)
+	}
+	reportedUefiSettingsProfile := "numa-two-zones"
+	reportedUefiSettingsStatus := &corev1.InstanceUefiSettingsStatus{
+		Profile:         reportedUefiSettingsProfile,
+		ProfileVersion:  "V2-T1789147200000000",
+		HardwareClass:   "lenovo_thinksystem-sr675-v3",
+		BaselineVersion: "V3-T1789147100000000",
+		Phase:           corev1.InstanceUefiSettingsPhase_INSTANCE_UEFI_SETTINGS_PHASE_APPLIED,
+		Drift: []*corev1.InstanceUefiSettingDrift{
+			{Attribute: "Processors_SNC", Expected: `"SNC2"`, Actual: cutil.GetPtr(`"Disabled"`)},
+		},
+	}
 	interfaceDAO := cdbm.NewInterfaceDAO(dbSession)
 	createInterface := func(instanceID uuid.UUID, familyMode cdbm.InterfaceVpcIPFamilyMode, isPhysical bool, device *string, deviceInstance, virtualFunctionID *int) *cdbm.Interface {
 		ifc, createErr := interfaceDAO.Create(ctx, nil, cdbm.InterfaceCreateInput{
@@ -390,7 +413,8 @@ func TestManageInstance_UpdateInstancesInDBVpcSelectionInventory(t *testing.T) {
 		{
 			Id: &corev1.InstanceId{Value: deviceLessInstance.ControllerInstanceID.String()},
 			Config: &corev1.InstanceConfig{
-				PowerProfile: &reportedPowerProfile,
+				PowerProfile:        &reportedPowerProfile,
+				UefiSettingsProfile: &reportedUefiSettingsProfile,
 				Network: &corev1.InstanceNetworkConfig{Interfaces: []*corev1.InstanceInterfaceConfig{
 					{
 						FunctionType: corev1.InterfaceFunctionType_PHYSICAL_FUNCTION,
@@ -406,6 +430,7 @@ func TestManageInstance_UpdateInstancesInDBVpcSelectionInventory(t *testing.T) {
 					ConfigsSynced: corev1.SyncState_SYNCED,
 					Interfaces:    []*corev1.InstanceInterfaceStatus{deviceLessStatus},
 				},
+				UefiSettings: reportedUefiSettingsStatus,
 			},
 		},
 		{
@@ -509,9 +534,16 @@ func TestManageInstance_UpdateInstancesInDBVpcSelectionInventory(t *testing.T) {
 	require.NotNil(t, reportedProfilePersisted.PowerProfile)
 	assert.Equal(t, reportedPowerProfile, *reportedProfilePersisted.PowerProfile)
 
+	require.NotNil(t, reportedProfilePersisted.UefiSettingsProfile)
+	assert.Equal(t, reportedUefiSettingsProfile, *reportedProfilePersisted.UefiSettingsProfile)
+	require.NotNil(t, reportedProfilePersisted.UefiSettingsStatus)
+	assert.True(t, proto.Equal(reportedUefiSettingsStatus, reportedProfilePersisted.UefiSettingsStatus.InstanceUefiSettingsStatus))
+
 	existingProfileCleared, err := instanceDAO.GetByID(ctx, nil, deviceInstance.ID, nil, false)
 	require.NoError(t, err)
 	assert.Nil(t, existingProfileCleared.PowerProfile)
+	assert.Nil(t, existingProfileCleared.UefiSettingsProfile)
+	assert.Nil(t, existingProfileCleared.UefiSettingsStatus)
 
 	// A config without an aligned status entry must leave its Interface untouched.
 	shortStatusUnchanged, err := interfaceDAO.GetByID(ctx, nil, shortStatusIfc.ID, nil)
@@ -528,6 +560,9 @@ func TestManageInstance_UpdateInstancesInDBVpcSelectionInventory(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, nilConfigUnchanged.PowerProfile)
 	assert.Equal(t, existingPowerProfile, *nilConfigUnchanged.PowerProfile)
+	assert.Equal(t, cutil.GetPtr("existing-profile"), nilConfigUnchanged.UefiSettingsProfile)
+	require.NotNil(t, nilConfigUnchanged.UefiSettingsStatus)
+	assert.Equal(t, "existing-profile", nilConfigUnchanged.UefiSettingsStatus.GetProfile())
 	assert.True(t, nilConfigUnchanged.IsMissingOnSite)
 
 	// Pending inventory is not authoritative enough to clear either resolution.

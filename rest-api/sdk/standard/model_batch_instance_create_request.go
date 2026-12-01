@@ -46,6 +46,8 @@ type BatchInstanceCreateRequest struct {
 	OperatingSystemId NullableString `json:"operatingSystemId,omitempty"`
 	// Power profile to apply to every Instance in the batch. A non-empty value requires the Site's `dpsPowerManagement` capability to be `true`.
 	PowerProfile NullableString `json:"powerProfile,omitempty"`
+	// Name of the UEFI settings profile NICo writes before each Instance's first boot. The profile must list the hardware class of every Machine in the batch.
+	UefiSettingsProfile NullableString `json:"uefiSettingsProfile,omitempty" validate:"regexp=^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"`
 	// ID of a Network Security Group to attach to all Instances. This Instance-level policy takes precedence over VPC-level policy on every Interface.
 	NetworkSecurityGroupId NullableString `json:"networkSecurityGroupId,omitempty"`
 	// Override iPXE script specified in OS, must be specified if Operating System is not specified
@@ -456,6 +458,49 @@ func (o *BatchInstanceCreateRequest) SetPowerProfileNil() {
 // UnsetPowerProfile ensures that no value is present for PowerProfile, not even an explicit nil
 func (o *BatchInstanceCreateRequest) UnsetPowerProfile() {
 	o.PowerProfile.Unset()
+}
+
+// GetUefiSettingsProfile returns the UefiSettingsProfile field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *BatchInstanceCreateRequest) GetUefiSettingsProfile() string {
+	if o == nil || IsNil(o.UefiSettingsProfile.Get()) {
+		var ret string
+		return ret
+	}
+	return *o.UefiSettingsProfile.Get()
+}
+
+// GetUefiSettingsProfileOk returns a tuple with the UefiSettingsProfile field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *BatchInstanceCreateRequest) GetUefiSettingsProfileOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.UefiSettingsProfile.Get(), o.UefiSettingsProfile.IsSet()
+}
+
+// HasUefiSettingsProfile returns a boolean if a field has been set.
+func (o *BatchInstanceCreateRequest) HasUefiSettingsProfile() bool {
+	if o != nil && o.UefiSettingsProfile.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetUefiSettingsProfile gets a reference to the given NullableString and assigns it to the UefiSettingsProfile field.
+func (o *BatchInstanceCreateRequest) SetUefiSettingsProfile(v string) {
+	o.UefiSettingsProfile.Set(&v)
+}
+
+// SetUefiSettingsProfileNil sets the value for UefiSettingsProfile to be an explicit nil
+func (o *BatchInstanceCreateRequest) SetUefiSettingsProfileNil() {
+	o.UefiSettingsProfile.Set(nil)
+}
+
+// UnsetUefiSettingsProfile ensures that no value is present for UefiSettingsProfile, not even an explicit nil
+func (o *BatchInstanceCreateRequest) UnsetUefiSettingsProfile() {
+	o.UefiSettingsProfile.Unset()
 }
 
 // GetNetworkSecurityGroupId returns the NetworkSecurityGroupId field value if set, zero value otherwise (both if not set or set to explicit null).
@@ -928,6 +973,9 @@ func (o BatchInstanceCreateRequest) ToMap() (map[string]interface{}, error) {
 	}
 	if o.PowerProfile.IsSet() {
 		toSerialize["powerProfile"] = o.PowerProfile.Get()
+	}
+	if o.UefiSettingsProfile.IsSet() {
+		toSerialize["uefiSettingsProfile"] = o.UefiSettingsProfile.Get()
 	}
 	if o.NetworkSecurityGroupId.IsSet() {
 		toSerialize["networkSecurityGroupId"] = o.NetworkSecurityGroupId.Get()

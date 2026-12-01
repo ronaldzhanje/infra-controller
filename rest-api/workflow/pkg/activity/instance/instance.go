@@ -313,8 +313,15 @@ func (mi ManageInstance) UpdateInstancesInDB(ctx context.Context, siteID uuid.UU
 		}
 
 		var reportedPowerProfile *string
+		var reportedUefiSettingsProfile *string
 		if controllerInstance.Config != nil {
 			reportedPowerProfile = controllerInstance.Config.PowerProfile
+			reportedUefiSettingsProfile = controllerInstance.Config.UefiSettingsProfile
+		}
+
+		var reportedUefiSettingsStatus *cdbm.InstanceUefiSettingsStatus
+		if controllerInstance.GetStatus().GetUefiSettings() != nil {
+			reportedUefiSettingsStatus = &cdbm.InstanceUefiSettingsStatus{InstanceUefiSettingsStatus: controllerInstance.GetStatus().GetUefiSettings()}
 		}
 
 		// NOTE:  When adding new properties, make sure to explicitly check for changes between
@@ -326,6 +333,8 @@ func (mi ManageInstance) UpdateInstancesInDB(ctx context.Context, siteID uuid.UU
 			isUpdatePending != nil ||
 			tpmEkCertificateUpdated != nil ||
 			!util.PtrsEqual(instance.PowerProfile, reportedPowerProfile) ||
+			!util.PtrsEqual(instance.UefiSettingsProfile, reportedUefiSettingsProfile) ||
+			!instance.UefiSettingsStatus.Equal(reportedUefiSettingsStatus) ||
 			!instance.NetworkSecurityGroupPropagationDetails.Equal(sitePropagationStatus)
 
 		if needsUpdate {
@@ -336,6 +345,19 @@ func (mi ManageInstance) UpdateInstancesInDB(ctx context.Context, siteID uuid.UU
 				})
 				if err != nil {
 					slogger.Error().Err(err).Msg("failed to clear PowerProfile for Instance in DB")
+					continue
+				}
+			}
+
+			clearUefiSettings := cdbm.InstanceClearInput{
+				InstanceID:          instance.ID,
+				UefiSettingsProfile: instance.UefiSettingsProfile != nil && reportedUefiSettingsProfile == nil,
+				UefiSettingsStatus:  instance.UefiSettingsStatus != nil && reportedUefiSettingsStatus == nil,
+			}
+			if clearUefiSettings.UefiSettingsProfile || clearUefiSettings.UefiSettingsStatus {
+				instance, err = instanceDAO.Clear(ctx, nil, clearUefiSettings)
+				if err != nil {
+					slogger.Error().Err(err).Msg("failed to clear UEFI settings for Instance in DB")
 					continue
 				}
 			}
@@ -368,6 +390,8 @@ func (mi ManageInstance) UpdateInstancesInDB(ctx context.Context, siteID uuid.UU
 					IsMissingOnSite:                        isMissingOnSite,
 					TpmEkCertificate:                       controllerInstance.TpmEkCertificate,
 					PowerProfile:                           reportedPowerProfile,
+					UefiSettingsProfile:                    reportedUefiSettingsProfile,
+					UefiSettingsStatus:                     reportedUefiSettingsStatus,
 				},
 			})
 			if serr != nil {

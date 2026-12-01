@@ -14,6 +14,8 @@ import (
 	"github.com/uptrace/bun"
 	"go.opentelemetry.io/otel/attribute"
 	otrace "go.opentelemetry.io/otel/trace"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	cotel "github.com/NVIDIA/infra-controller/rest-api/common/pkg/otel"
 	"github.com/NVIDIA/infra-controller/rest-api/db/pkg/db"
@@ -174,6 +176,8 @@ type Instance struct {
 	Status                                 string                                  `bun:"status,notnull"`
 	PowerStatus                            *string                                 `bun:"power_status"`
 	PowerProfile                           *string                                 `bun:"power_profile"`
+	UefiSettingsProfile                    *string                                 `bun:"uefi_settings_profile"`
+	UefiSettingsStatus                     *InstanceUefiSettingsStatus             `bun:"uefi_settings_status,type:jsonb"`
 	IsMissingOnSite                        bool                                    `bun:"is_missing_on_site,notnull"`
 	Created                                time.Time                               `bun:"created,nullzero,notnull,default:current_timestamp"`
 	Updated                                time.Time                               `bun:"updated,nullzero,notnull,default:current_timestamp"`
@@ -181,6 +185,32 @@ type Instance struct {
 	CreatedBy                              uuid.UUID                               `bun:"created_by,type:uuid,notnull"`
 	// Not for display, used by the query that sorts on machine capability type, specifically InfiniBand type
 	MCType string `bun:"mc_type,scanonly"`
+}
+
+// InstanceUefiSettingsStatus is the UEFI settings status the Site reports for an Instance created with a UEFI settings profile.
+type InstanceUefiSettingsStatus struct {
+	*corev1.InstanceUefiSettingsStatus
+}
+
+// UnmarshalJSON decodes the status from its protojson form.
+func (s *InstanceUefiSettingsStatus) UnmarshalJSON(b []byte) error {
+	if s.InstanceUefiSettingsStatus == nil {
+		s.InstanceUefiSettingsStatus = &corev1.InstanceUefiSettingsStatus{}
+	}
+	return protoJsonUnmarshalOptions.Unmarshal(b, s.InstanceUefiSettingsStatus)
+}
+
+// MarshalJSON encodes the status in its protojson form.
+func (s *InstanceUefiSettingsStatus) MarshalJSON() ([]byte, error) {
+	return protojson.Marshal(s.InstanceUefiSettingsStatus)
+}
+
+// Equal reports whether two statuses hold the same values. Two nil statuses are equal.
+func (s *InstanceUefiSettingsStatus) Equal(other *InstanceUefiSettingsStatus) bool {
+	if s == nil || other == nil {
+		return s == other
+	}
+	return proto.Equal(s.InstanceUefiSettingsStatus, other.InstanceUefiSettingsStatus)
 }
 
 // GetAggregatedStatus returns the status reported by the API by
@@ -315,6 +345,7 @@ type InstanceCreateInput struct {
 	Status                                 string
 	PowerStatus                            *string
 	PowerProfile                           *string
+	UefiSettingsProfile                    *string
 	CreatedBy                              uuid.UUID
 }
 
@@ -350,6 +381,8 @@ type InstanceUpdateCommonInput struct {
 	Status                                 *string
 	PowerStatus                            *string
 	PowerProfile                           *string
+	UefiSettingsProfile                    *string
+	UefiSettingsStatus                     *InstanceUefiSettingsStatus
 	IsMissingOnSite                        *bool
 }
 
@@ -386,6 +419,8 @@ type InstanceClearInput struct {
 	Labels                                 bool
 	TpmEkCertificate                       bool
 	PowerProfile                           bool
+	UefiSettingsProfile                    bool
+	UefiSettingsStatus                     bool
 }
 
 // InstanceFilterInput input parameters for GetAll method
@@ -834,6 +869,14 @@ func (isd InstanceSQLDAO) Clear(ctx context.Context, tx *db.Tx, input InstanceCl
 		i.PowerProfile = nil
 		updatedFields = append(updatedFields, "power_profile")
 	}
+	if input.UefiSettingsProfile {
+		i.UefiSettingsProfile = nil
+		updatedFields = append(updatedFields, "uefi_settings_profile")
+	}
+	if input.UefiSettingsStatus {
+		i.UefiSettingsStatus = nil
+		updatedFields = append(updatedFields, "uefi_settings_status")
+	}
 
 	if len(updatedFields) > 0 {
 		updatedFields = append(updatedFields, "updated")
@@ -919,6 +962,7 @@ func (isd InstanceSQLDAO) CreateMultiple(ctx context.Context, tx *db.Tx, inputs 
 			Status:                                 input.Status,
 			PowerStatus:                            input.PowerStatus,
 			PowerProfile:                           input.PowerProfile,
+			UefiSettingsProfile:                    input.UefiSettingsProfile,
 			CreatedBy:                              input.CreatedBy,
 			Labels:                                 input.Labels,
 		}
@@ -1124,6 +1168,15 @@ func (isd InstanceSQLDAO) UpdateMultiple(ctx context.Context, tx *db.Tx, input I
 		proto.PowerProfile = c.PowerProfile
 		columns = append(columns, "power_profile")
 		trace("power_profile", *c.PowerProfile)
+	}
+	if c.UefiSettingsProfile != nil {
+		proto.UefiSettingsProfile = c.UefiSettingsProfile
+		columns = append(columns, "uefi_settings_profile")
+		trace("uefi_settings_profile", *c.UefiSettingsProfile)
+	}
+	if c.UefiSettingsStatus != nil {
+		proto.UefiSettingsStatus = c.UefiSettingsStatus
+		columns = append(columns, "uefi_settings_status")
 	}
 	if c.IsMissingOnSite != nil {
 		proto.IsMissingOnSite = *c.IsMissingOnSite

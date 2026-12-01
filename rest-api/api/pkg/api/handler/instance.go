@@ -1736,6 +1736,7 @@ func (cih CreateInstanceHandler) Handle(c echo.Context) error {
 			Status:                   cdbm.InstanceStatusPending,
 			PowerStatus:              cutil.GetPtr(cdbm.InstancePowerStatusRebooting),
 			PowerProfile:             apiRequest.PowerProfile,
+			UefiSettingsProfile:      apiRequest.UefiSettingsProfile,
 			CreatedBy:                dbUser.ID,
 		}
 
@@ -2069,6 +2070,7 @@ func (cih CreateInstanceHandler) Handle(c echo.Context) error {
 			Config: &corev1.InstanceConfig{
 				NetworkSecurityGroupId: instance.NetworkSecurityGroupID,
 				PowerProfile:           instance.PowerProfile,
+				UefiSettingsProfile:    instance.UefiSettingsProfile,
 				Tenant: &corev1.TenantConfig{
 					TenantOrganizationId: tenant.Org,
 					TenantKeysetIds:      instanceSshKeyGroupIds,

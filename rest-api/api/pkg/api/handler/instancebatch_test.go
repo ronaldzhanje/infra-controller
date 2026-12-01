@@ -1915,6 +1915,78 @@ func TestBatchCreateInstanceHandler_Handle(t *testing.T) {
 			},
 		})
 	}
+	{
+		var machines []*cdbm.Machine
+		var siteClient *tmocks.Client
+		var sent *corev1.BatchInstanceAllocationRequest
+		tests = append(tests, batchCase{
+			name: "UEFI settings profile reaches Core for every Instance in the batch",
+			fields: fields{
+				dbSession: dbSession,
+				tc:        tc,
+				scp:       scp,
+				cfg:       cfg,
+			},
+			args: args{
+				reqData:  &model.APIBatchInstanceCreateRequest{},
+				reqOrg:   tnOrg,
+				reqUser:  tnu1,
+				respCode: http.StatusCreated,
+				prepareReq: func(t *testing.T, req *model.APIBatchInstanceCreateRequest) {
+					it := testInstanceBuildInstanceType(t, dbSession, ip, uuid.NewString(), st1, cdbm.InstanceStatusReady)
+					testInstanceSiteBuildAllocationContraints(t, dbSession, al1, cdbm.AllocationResourceTypeInstanceType, it.ID, cdbm.AllocationConstraintTypeReserved, 2, ipu)
+					common.TestBuildMachineCapability(t, dbSession, nil, &it.ID, cdbm.MachineCapabilityTypeNetwork, "MT42822 BlueField-2 integrated ConnectX-6 Dx network controller", nil, nil, cutil.GetPtr("Mellanox Technologies"), cutil.GetPtr(2), cutil.GetPtr(cdbm.MachineCapabilityDeviceTypeDPU), nil)
+					for range 2 {
+						machine := testBatchBuildMachineWithNVLinkDomain(t, dbSession, ip.ID, st1.ID, "uefi-settings-profile-domain")
+						testInstanceBuildMachineInstanceType(t, dbSession, machine, it)
+						machines = append(machines, machine)
+					}
+					*req = model.APIBatchInstanceCreateRequest{
+						NamePrefix:          "uefi-profile-batch",
+						Count:               2,
+						TenantID:            tn1.ID.String(),
+						InstanceTypeID:      it.ID.String(),
+						VpcID:               vpc1.ID.String(),
+						Interfaces:          createInterfacesForCount(2, subnet1.ID.String()),
+						IpxeScript:          cutil.GetPtr("test script"),
+						UefiSettingsProfile: cutil.GetPtr("numa-two-zones"),
+					}
+					siteClient = &tmocks.Client{}
+					previous := scp.IDClientMap[st1.ID.String()]
+					scp.IDClientMap[st1.ID.String()] = siteClient
+					t.Cleanup(func() { scp.IDClientMap[st1.ID.String()] = previous })
+					siteClient.On("ExecuteWorkflow", mock.Anything, mock.Anything, "CreateInstances", mock.MatchedBy(func(request *corev1.BatchInstanceAllocationRequest) bool {
+						sent = request
+						return true
+					})).Return(wrun, nil).Once()
+				},
+				afterHandle: func(t *testing.T, rec *httptest.ResponseRecorder) {
+					siteClient.AssertExpectations(t)
+					require.NotNil(t, sent)
+					require.Len(t, sent.GetInstanceRequests(), 2)
+					for _, instanceRequest := range sent.GetInstanceRequests() {
+						assert.Equal(t, cutil.GetPtr("numa-two-zones"), instanceRequest.GetConfig().UefiSettingsProfile)
+					}
+					machineIDs := make([]string, 0, len(machines))
+					for _, machine := range machines {
+						machineIDs = append(machineIDs, machine.ID)
+					}
+					instances, _, readErr := cdbm.NewInstanceDAO(dbSession).GetAll(ctx, nil, cdbm.InstanceFilterInput{MachineIDs: machineIDs}, cdbp.PageInput{}, nil)
+					require.NoError(t, readErr)
+					require.Len(t, instances, 2)
+					for _, instance := range instances {
+						assert.Equal(t, cutil.GetPtr("numa-two-zones"), instance.UefiSettingsProfile)
+					}
+					var response []model.APIInstance
+					require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+					require.Len(t, response, 2)
+					for _, instance := range response {
+						assert.Equal(t, cutil.GetPtr("numa-two-zones"), instance.UefiSettingsProfile)
+					}
+				},
+			},
+		})
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			bcih := BatchCreateInstanceHandler{

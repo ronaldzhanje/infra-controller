@@ -536,6 +536,8 @@ type APIInstanceCreateRequest struct {
 	AllowUnhealthyMachine *bool `json:"allowUnhealthyMachine"`
 	// PowerProfile is the external power provisioning profile for the Instance.
 	PowerProfile *string `json:"powerProfile"`
+	// UefiSettingsProfile names the UEFI settings profile NICo writes before the Instance's first boot.
+	UefiSettingsProfile *string `json:"uefiSettingsProfile"`
 }
 
 // APIBatchInstanceCreateRequest is the data structure to capture request to create multiple instances in a single request
@@ -575,6 +577,8 @@ type APIBatchInstanceCreateRequest struct {
 	UserData *string `json:"userData"`
 	// PowerProfile is the external power provisioning profile for every Instance in the batch.
 	PowerProfile *string `json:"powerProfile"`
+	// UefiSettingsProfile names the UEFI settings profile NICo writes before each Instance's first boot.
+	UefiSettingsProfile *string `json:"uefiSettingsProfile"`
 	// Interfaces is the list of Interfaces to create for each instance (shared across all instances).
 	// Mutually exclusive with `AutoNetwork`: when `AutoNetwork` is true this MUST be empty.
 	Interfaces []APIInterfaceCreateOrUpdateRequest `json:"interfaces"`
@@ -628,6 +632,8 @@ func (icr APIInstanceCreateRequest) Validate() error {
 		),
 		validation.Field(&icr.PowerProfile,
 			validation.When(icr.PowerProfile != nil, validation.Required.Error("`powerProfile` must not be empty"))),
+		validation.Field(&icr.UefiSettingsProfile,
+			validation.When(icr.UefiSettingsProfile != nil, uefiSettingsProfileNameRules()...)),
 		validation.Field(&icr.Interfaces,
 			// When AutoNetwork is true, the Instance has NICo auto-resolve interfaces
 			// from the host's HostInband segments, so the explicit list MUST
@@ -1118,6 +1124,8 @@ func (bicr APIBatchInstanceCreateRequest) Validate() error {
 		),
 		validation.Field(&bicr.PowerProfile,
 			validation.When(bicr.PowerProfile != nil, validation.Required.Error("`powerProfile` must not be empty"))),
+		validation.Field(&bicr.UefiSettingsProfile,
+			validation.When(bicr.UefiSettingsProfile != nil, uefiSettingsProfileNameRules()...)),
 		validation.Field(&bicr.Interfaces,
 			// When AutoNetwork is true, the batch has NICo auto-resolve interfaces
 			// from the host's HostInband segments, so the explicit list MUST
@@ -2035,6 +2043,10 @@ type APIInstance struct {
 	Status string `json:"status"`
 	// PowerProfile is the external power provisioning profile associated with the Instance.
 	PowerProfile *string `json:"powerProfile"`
+	// UefiSettingsProfile names the UEFI settings profile the Instance was created with.
+	UefiSettingsProfile *string `json:"uefiSettingsProfile"`
+	// UefiSettings is the UEFI settings status the Site last reported for the Instance, when it was created with a profile.
+	UefiSettings *APIInstanceUefiSettings `json:"uefiSettings"`
 	// AutoNetwork is true when this Instance had its network interfaces
 	// auto-resolved by NICo from the host's HostInband segments. When
 	// true, `Interfaces` reflects the resolved set; the caller's request
@@ -2118,6 +2130,8 @@ func NewAPIInstance(dbinst *cdbm.Instance, dbSite *cdbm.Site, dbiss []cdbm.Inter
 		Labels:                                 APILabels(dbinst.Labels),
 		IsUpdatePending:                        dbinst.IsUpdatePending,
 		PowerProfile:                           dbinst.PowerProfile,
+		UefiSettingsProfile:                    dbinst.UefiSettingsProfile,
+		UefiSettings:                           NewAPIInstanceUefiSettings(dbinst.UefiSettingsStatus),
 		Created:                                dbinst.Created,
 		Updated:                                dbinst.Updated,
 	}

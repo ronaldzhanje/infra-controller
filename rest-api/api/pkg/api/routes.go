@@ -120,6 +120,31 @@ func NewAPIRoutes(dbSession *cdb.Session, tc tClient.Client, tnc tClient.Namespa
 			Method:  http.MethodDelete,
 			Handler: apiHandler.NewDeleteUefiSettingsBaselineHandler(dbSession, scp),
 		},
+		{
+			Path:    apiPathPrefix + "/uefi-settings-profile",
+			Method:  http.MethodPost,
+			Handler: apiHandler.NewCreateUefiSettingsProfileHandler(dbSession, scp),
+		},
+		{
+			Path:    apiPathPrefix + "/uefi-settings-profile",
+			Method:  http.MethodGet,
+			Handler: apiHandler.NewGetAllUefiSettingsProfileHandler(dbSession, scp),
+		},
+		{
+			Path:    apiPathPrefix + "/uefi-settings-profile/:name",
+			Method:  http.MethodGet,
+			Handler: apiHandler.NewGetUefiSettingsProfileHandler(dbSession, scp),
+		},
+		{
+			Path:    apiPathPrefix + "/uefi-settings-profile/:name",
+			Method:  http.MethodPatch,
+			Handler: apiHandler.NewUpdateUefiSettingsProfileHandler(dbSession, scp),
+		},
+		{
+			Path:    apiPathPrefix + "/uefi-settings-profile/:name",
+			Method:  http.MethodDelete,
+			Handler: apiHandler.NewDeleteUefiSettingsProfileHandler(dbSession, scp),
+		},
 		// Site-wide credential rotation (Provider Admin); equivalent to the admin
 		// CLI `credential rotate` / `credential rotation-status` commands. POST
 		// stages a rotation and returns the new target version; GET reports

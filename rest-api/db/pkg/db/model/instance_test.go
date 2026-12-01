@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 	otrace "go.opentelemetry.io/otel/trace"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	cutil "github.com/NVIDIA/infra-controller/rest-api/common/pkg/util"
 	"github.com/NVIDIA/infra-controller/rest-api/db/pkg/db"
@@ -1918,6 +1919,8 @@ type InstanceWithAllocation struct {
 	Status                                 string                                  `bun:"status,notnull"`
 	PowerStatus                            *string                                 `bun:"power_status"`
 	PowerProfile                           *string                                 `bun:"power_profile"`
+	UefiSettingsProfile                    *string                                 `bun:"uefi_settings_profile"`
+	UefiSettingsStatus                     *InstanceUefiSettingsStatus             `bun:"uefi_settings_status,type:jsonb"`
 	IsMissingOnSite                        bool                                    `bun:"is_missing_on_site,notnull"`
 	Created                                time.Time                               `bun:"created,nullzero,notnull,default:current_timestamp"`
 	Updated                                time.Time                               `bun:"updated,nullzero,notnull,default:current_timestamp"`
@@ -3011,10 +3014,13 @@ func TestInstanceSQLDAO_Clear(t *testing.T) {
 			NetworkSecurityGroupPropagationDetails: &NetworkSecurityGroupPropagationDetails{
 				NetworkSecurityGroupPropagationObjectStatus: &corev1.NetworkSecurityGroupPropagationObjectStatus{},
 			},
+			UefiSettingsProfile: cutil.GetPtr("numa-two-zones"),
 		},
 	)
 	assert.Nil(t, err)
 	assert.NotNil(t, i1)
+	i1, err = isd.Update(ctx, nil, InstanceUpdateInput{InstanceID: i1.ID, InstanceUpdateCommonInput: InstanceUpdateCommonInput{UefiSettingsStatus: testInstanceUefiSettingsStatus()}})
+	require.NoError(t, err)
 	i2, err := isd.Create(
 		ctx, nil,
 		InstanceCreateInput{
@@ -3036,10 +3042,13 @@ func TestInstanceSQLDAO_Clear(t *testing.T) {
 			Labels:                   map[string]string{},
 			Status:                   InstanceStatusPending,
 			CreatedBy:                user.ID,
+			UefiSettingsProfile:      cutil.GetPtr("numa-two-zones"),
 		},
 	)
 	assert.Nil(t, err)
 	assert.NotNil(t, i2)
+	i2, err = isd.Update(ctx, nil, InstanceUpdateInput{InstanceID: i2.ID, InstanceUpdateCommonInput: InstanceUpdateCommonInput{UefiSettingsStatus: testInstanceUefiSettingsStatus()}})
+	require.NoError(t, err)
 
 	// OTEL Spanner configuration
 	_, _, ctx = testCommonTraceProviderSetup(t, ctx)
@@ -3060,6 +3069,7 @@ func TestInstanceSQLDAO_Clear(t *testing.T) {
 		paramNetworkSecurityGroupID                 bool
 		paramNetworkSecurityGroupPropagationDetails bool
 		paramTpmEkCertificate                       bool
+		paramUefiSettings                           bool
 
 		expectedUpdate                                 bool
 		expectedError                                  bool
@@ -3098,6 +3108,7 @@ func TestInstanceSQLDAO_Clear(t *testing.T) {
 			paramLabels:                 true,
 			paramNetworkSecurityGroupID: true,
 			paramNetworkSecurityGroupPropagationDetails: true,
+			paramUefiSettings: true,
 
 			expectedUpdate:                   true,
 			expectedError:                    false,
@@ -3177,6 +3188,8 @@ func TestInstanceSQLDAO_Clear(t *testing.T) {
 					NetworkSecurityGroupID:                 tc.paramNetworkSecurityGroupID,
 					NetworkSecurityGroupPropagationDetails: tc.paramNetworkSecurityGroupPropagationDetails,
 					TpmEkCertificate:                       tc.paramTpmEkCertificate,
+					UefiSettingsProfile:                    tc.paramUefiSettings,
+					UefiSettingsStatus:                     tc.paramUefiSettings,
 				},
 			)
 			assert.Equal(t, tc.expectedError, err != nil)
@@ -3191,6 +3204,14 @@ func TestInstanceSQLDAO_Clear(t *testing.T) {
 
 				if tc.paramNetworkSecurityGroupPropagationDetails {
 					assert.Nil(t, got.NetworkSecurityGroupPropagationDetails)
+				}
+
+				if tc.paramUefiSettings {
+					assert.Nil(t, got.UefiSettingsProfile)
+					assert.Nil(t, got.UefiSettingsStatus)
+				} else {
+					assert.Equal(t, cutil.GetPtr("numa-two-zones"), got.UefiSettingsProfile)
+					assert.True(t, got.UefiSettingsStatus.Equal(testInstanceUefiSettingsStatus()))
 				}
 
 				if tc.expectedNetworkSecurityGroupID != nil {
@@ -3817,6 +3838,8 @@ func TestInstanceSQLDAO_UpdateMultiple_AllFields(t *testing.T) {
 			TpmEkCertificate:         cutil.GetPtr("tpm-cert-data"),
 			Status:                   cutil.GetPtr(InstanceStatusReady),
 			PowerStatus:              cutil.GetPtr("on"),
+			UefiSettingsProfile:      cutil.GetPtr("numa-two-zones"),
+			UefiSettingsStatus:       testInstanceUefiSettingsStatus(),
 			IsMissingOnSite:          cutil.GetPtr(true),
 		},
 	}
@@ -3852,6 +3875,50 @@ func TestInstanceSQLDAO_UpdateMultiple_AllFields(t *testing.T) {
 	assert.Equal(t, InstanceStatusReady, updated.Status, "Status not updated")
 	assert.Equal(t, "on", *updated.PowerStatus, "PowerStatus not updated")
 	assert.True(t, updated.IsMissingOnSite, "IsMissingOnSite not updated")
+	assert.Equal(t, "numa-two-zones", *updated.UefiSettingsProfile, "UefiSettingsProfile not updated")
+	assert.True(t, updated.UefiSettingsStatus.Equal(testInstanceUefiSettingsStatus()), "UefiSettingsStatus not updated")
+
+	stored, err := isd.GetByID(ctx, nil, instance.ID, nil, false)
+	require.NoError(t, err)
+	assert.True(t, stored.UefiSettingsStatus.Equal(testInstanceUefiSettingsStatus()), "UefiSettingsStatus does not round-trip")
+}
+
+func testInstanceUefiSettingsStatus() *InstanceUefiSettingsStatus {
+	return &InstanceUefiSettingsStatus{InstanceUefiSettingsStatus: &corev1.InstanceUefiSettingsStatus{
+		Profile:         "numa-two-zones",
+		ProfileVersion:  "V2-T1789147200000000",
+		HardwareClass:   "lenovo_thinksystem-sr675-v3",
+		BaselineVersion: "V3-T1789147100000000",
+		Phase:           corev1.InstanceUefiSettingsPhase_INSTANCE_UEFI_SETTINGS_PHASE_APPLIED,
+		Drift: []*corev1.InstanceUefiSettingDrift{
+			{Attribute: "Processors_SNC", Expected: `"SNC2"`, Actual: cutil.GetPtr(`"Disabled"`)},
+			{Attribute: "EGM", Expected: `true`},
+		},
+		ObservedAt: timestamppb.New(time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)),
+	}}
+}
+
+func TestInstanceUefiSettingsStatus_Equal(t *testing.T) {
+	failed := testInstanceUefiSettingsStatus()
+	failed.Phase = corev1.InstanceUefiSettingsPhase_INSTANCE_UEFI_SETTINGS_PHASE_FAILED
+	failed.Failure = cutil.GetPtr("UEFI settings profile numa-two-zones V2 did not take effect after 4 passes")
+	cases := []struct {
+		name  string
+		left  *InstanceUefiSettingsStatus
+		right *InstanceUefiSettingsStatus
+		want  bool
+	}{
+		{name: "both nil", want: true},
+		{name: "one nil", left: testInstanceUefiSettingsStatus(), want: false},
+		{name: "same values", left: testInstanceUefiSettingsStatus(), right: testInstanceUefiSettingsStatus(), want: true},
+		{name: "different phase and failure", left: testInstanceUefiSettingsStatus(), right: failed, want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, tc.left.Equal(tc.right))
+			assert.Equal(t, tc.want, tc.right.Equal(tc.left))
+		})
+	}
 }
 
 func TestInstance_GetSiteID(t *testing.T) {

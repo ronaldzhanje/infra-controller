@@ -519,6 +519,116 @@ func TestAPIInstancePowerProfile(t *testing.T) {
 	assert.True(t, (&APIInstanceUpdateRequest{PowerProfile: &profile}).IsUpdateRequest())
 }
 
+func TestAPIInstanceUefiSettingsProfile(t *testing.T) {
+	profile := "numa-two-zones"
+	cases := []struct {
+		name        string
+		instance    *cdbm.Instance
+		wantProfile *string
+		wantPhase   *string
+	}{
+		{name: "no profile", instance: &cdbm.Instance{}},
+		{name: "requested, not yet reported", instance: &cdbm.Instance{UefiSettingsProfile: &profile}, wantProfile: &profile},
+		{
+			name: "reported",
+			instance: &cdbm.Instance{
+				UefiSettingsProfile: &profile,
+				UefiSettingsStatus: &cdbm.InstanceUefiSettingsStatus{InstanceUefiSettingsStatus: &corev1.InstanceUefiSettingsStatus{
+					Profile: profile,
+					Phase:   corev1.InstanceUefiSettingsPhase_INSTANCE_UEFI_SETTINGS_PHASE_APPLIED,
+				}},
+			},
+			wantProfile: &profile,
+			wantPhase:   cutil.GetPtr(InstanceUefiSettingsPhaseApplied),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := NewAPIInstance(tc.instance, nil, nil, nil, nil, nil, nil, nil, nil)
+			assert.Equal(t, tc.wantProfile, got.UefiSettingsProfile)
+			if tc.wantPhase == nil {
+				assert.Nil(t, got.UefiSettings)
+			} else {
+				require.NotNil(t, got.UefiSettings)
+				assert.Equal(t, *tc.wantPhase, got.UefiSettings.Phase)
+				assert.Equal(t, profile, got.UefiSettings.Profile)
+			}
+			data, err := json.Marshal(got)
+			require.NoError(t, err)
+			var fields map[string]any
+			require.NoError(t, json.Unmarshal(data, &fields))
+			assert.Contains(t, fields, "uefiSettingsProfile")
+			assert.Contains(t, fields, "uefiSettings")
+		})
+	}
+}
+
+func TestInstanceCreateRequestsValidateUefiSettingsProfile(t *testing.T) {
+	profiles := []struct {
+		name      string
+		value     *string
+		wantError string
+	}{
+		{name: "omitted"},
+		{name: "named", value: cutil.GetPtr("numa-two-zones")},
+		{name: "empty", value: cutil.GetPtr(""), wantError: "uefiSettingsProfile: a value is required"},
+		{name: "invalid", value: cutil.GetPtr("Numa Two"), wantError: "uefiSettingsProfile: must be lowercase letters, digits and '-'"},
+		{name: "too long", value: cutil.GetPtr(strings.Repeat("a", 64)), wantError: "uefiSettingsProfile: the length must be between 1 and 63"},
+	}
+
+	validators := []struct {
+		name     string
+		validate func(*string) error
+	}{
+		{
+			name: "single create",
+			validate: func(uefiSettingsProfile *string) error {
+				return (APIInstanceCreateRequest{
+					Name:                "test-instance",
+					TenantID:            uuid.NewString(),
+					InstanceTypeID:      cutil.GetPtr(uuid.NewString()),
+					VpcID:               uuid.NewString(),
+					OperatingSystemID:   cutil.GetPtr(uuid.NewString()),
+					UefiSettingsProfile: uefiSettingsProfile,
+					Interfaces: []APIInterfaceCreateOrUpdateRequest{
+						{SubnetID: cutil.GetPtr(uuid.NewString())},
+					},
+				}).Validate()
+			},
+		},
+		{
+			name: "batch create",
+			validate: func(uefiSettingsProfile *string) error {
+				return (APIBatchInstanceCreateRequest{
+					NamePrefix:          "test-batch",
+					Count:               2,
+					TenantID:            uuid.NewString(),
+					InstanceTypeID:      uuid.NewString(),
+					VpcID:               uuid.NewString(),
+					OperatingSystemID:   cutil.GetPtr(uuid.NewString()),
+					UefiSettingsProfile: uefiSettingsProfile,
+					Interfaces: []APIInterfaceCreateOrUpdateRequest{
+						{SubnetID: cutil.GetPtr(uuid.NewString())},
+					},
+				}).Validate()
+			},
+		},
+	}
+
+	for _, validator := range validators {
+		for _, profile := range profiles {
+			t.Run(validator.name+"/"+profile.name, func(t *testing.T) {
+				err := validator.validate(profile.value)
+				if profile.wantError != "" {
+					require.ErrorContains(t, err, profile.wantError)
+					return
+				}
+				require.NoError(t, err)
+			})
+		}
+	}
+}
+
 func TestAPIInstanceUpdateRequest_PowerProfileJSON(t *testing.T) {
 	tests := []struct {
 		name    string
