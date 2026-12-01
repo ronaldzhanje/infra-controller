@@ -379,6 +379,7 @@ mod tests {
         request.extensions_mut().insert(AuthContext {
             principals,
             authorization: None,
+            forwarded_caller: None,
         });
         request
             .extensions_mut()

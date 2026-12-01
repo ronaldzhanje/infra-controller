@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
@@ -30,6 +31,7 @@ import (
 
 	"github.com/NVIDIA/infra-controller/rest-api/common/pkg/grpcproxy"
 	cutil "github.com/NVIDIA/infra-controller/rest-api/common/pkg/util"
+	cdbm "github.com/NVIDIA/infra-controller/rest-api/db/pkg/db/model"
 	corev1 "github.com/NVIDIA/infra-controller/rest-api/proto/core/gen/v1"
 	swe "github.com/NVIDIA/infra-controller/rest-api/site-workflow/pkg/error"
 )
@@ -45,6 +47,7 @@ func newProxyEchoContext() (echo.Context, *httptest.ResponseRecorder) {
 type startedProxyWorkflow struct {
 	options      tclient.StartWorkflowOptions
 	workflowName string
+	request      grpcproxy.Request
 }
 
 // newTimingOutProxyClient returns a Temporal client whose workflow hits its
@@ -76,6 +79,7 @@ func newProxyClient(getErr, startErr error) (*tmocks.Client, *startedProxyWorkfl
 		mock.Anything,
 	).Run(func(args mock.Arguments) {
 		started.workflowName = args.Get(2).(string)
+		started.request = args.Get(3).(grpcproxy.Request)
 	}).Return(workflowRun, startErr)
 
 	return temporalClient, started
@@ -89,6 +93,30 @@ func assertNoTermination(t *testing.T, temporalClient *tmocks.Client) {
 
 	for _, call := range temporalClient.Calls {
 		assert.NotEqual(t, "TerminateWorkflow", call.Method, "the proxy must leave the execution alone")
+	}
+}
+
+func TestExecuteGRPCProxyCarriesTheHandlerUser(t *testing.T) {
+	user := &cdbm.User{ID: uuid.New()}
+	ec, _ := newProxyEchoContext()
+	ec.Set("user", user)
+	_, _, ctx, _, span := SetupHandler("Proxy", "Test", ec)
+	defer span.End()
+
+	cases := []struct {
+		name   string
+		ctx    context.Context
+		caller string
+	}{
+		{name: "handler with an authenticated user", ctx: ctx, caller: user.ID.String()},
+		{name: "no authenticated user", ctx: context.Background()},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			temporalClient, started := newProxyClient(nil, nil)
+			require.Nil(t, ExecuteCoreGRPC(tc.ctx, temporalClient, "/forge.Forge/Test", &emptypb.Empty{}, nil, ""))
+			assert.Equal(t, tc.caller, started.request.Caller)
+		})
 	}
 }
 

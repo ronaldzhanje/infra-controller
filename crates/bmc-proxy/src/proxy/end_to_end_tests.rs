@@ -821,6 +821,7 @@ fn proxied(
     request.extensions_mut().insert(AuthContext::<()> {
         principals: vec![],
         authorization: None,
+        forwarded_caller: None,
     });
     request
 }
@@ -1875,6 +1876,7 @@ async fn class_on_the_span(
             .into_iter()
             .collect(),
         authorization: None,
+        forwarded_caller: None,
     });
     let answer = exchange(&state, request).await;
     let span = exporter

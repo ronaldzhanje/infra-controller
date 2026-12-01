@@ -26,6 +26,12 @@ import (
 	"github.com/NVIDIA/infra-controller/rest-api/workflow/pkg/queue"
 )
 
+type proxyCallerKey struct{}
+
+func withProxyCaller(ctx context.Context, caller string) context.Context {
+	return context.WithValue(ctx, proxyCallerKey{}, caller)
+}
+
 // ExecuteCoreGRPC proxies one already-validated NICo Core (forge.Forge) gRPC
 // request via the generic site proxy workflow. A REST handler may call this
 // helper zero, one, or many times depending on how many Core invocations it
@@ -269,6 +275,8 @@ func executeGRPCProxy(
 		WorkflowIDConflictPolicy: conflictPolicy,
 	}
 
+	caller, _ := ctx.Value(proxyCallerKey{}).(string)
+
 	wfCtx, cancel := context.WithTimeout(ctx, cutil.WorkflowContextTimeout)
 	defer cancel()
 
@@ -276,6 +284,7 @@ func executeGRPCProxy(
 		FullMethod:       fullMethod,
 		RequestJSON:      reqJSON,
 		EncryptedSecrets: encryptedSecrets,
+		Caller:           caller,
 	})
 	if err != nil {
 		// Either way the start may have reached the server before the wait

@@ -76,6 +76,9 @@ struct AttestationProfileChanged {
 /// caller. A chain that minted nothing but was itself trusted leaves the marker
 /// as the only honest answer.
 fn updated_by(auth_context: Option<&AuthContext>) -> String {
+    if let Some(caller) = auth_context.and_then(|context| context.forwarded_caller.as_deref()) {
+        return caller.to_string();
+    }
     auth_context
         .and_then(|context| {
             context
@@ -362,5 +365,77 @@ fn not_found(hardware_class: &str) -> CarbideError {
     CarbideError::NotFoundError {
         kind: KIND,
         id: hardware_class.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::convert::Infallible;
+    use std::sync::Arc;
+
+    use carbide_authn::SpiffeContext;
+    use carbide_authn::middleware::{
+        CALLER_METADATA_KEY, CertDescriptionMiddleware, ConnectionAttributes,
+    };
+    use carbide_authn::spiffe_id::TrustDomain;
+    use tower::{Layer, ServiceExt};
+
+    use super::*;
+    use crate::auth::{Authorization, site_agent_principal};
+
+    async fn updated_by_through_authn(service: &str, caller: Option<&str>) -> String {
+        let middleware = CertDescriptionMiddleware::<Authorization>::new(
+            None,
+            SpiffeContext {
+                trust_domain: TrustDomain::new("example.test").unwrap(),
+                service_base_paths: vec!["/carbide-system/sa/".to_string()],
+                machine_base_path: "/carbide-system/machine/".to_string(),
+                additional_issuer_cns: Default::default(),
+            },
+            Instrumentation::noop(),
+        )
+        .with_trusted_caller_forwarders(vec![site_agent_principal()]);
+        let inner = tower::service_fn(|request: hyper::Request<tonic::body::Body>| async move {
+            Ok::<_, Infallible>(updated_by(request.extensions().get::<AuthContext>()))
+        });
+
+        let mut params = rcgen::CertificateParams::default();
+        params.subject_alt_names = vec![rcgen::SanType::URI(
+            rcgen::string::Ia5String::try_from(format!(
+                "spiffe://example.test/carbide-system/sa/{service}"
+            ))
+            .unwrap(),
+        )];
+        let key = rcgen::KeyPair::generate().unwrap();
+        let certificate = params.self_signed(&key).unwrap().der().clone();
+
+        let mut builder = hyper::Request::builder();
+        if let Some(caller) = caller {
+            builder = builder.header(CALLER_METADATA_KEY, caller);
+        }
+        let mut request = builder.body(tonic::body::Body::empty()).unwrap();
+        request
+            .extensions_mut()
+            .insert(Arc::new(ConnectionAttributes {
+                peer_address: "192.0.2.9:4433".parse().unwrap(),
+                peer_certificates: vec![certificate],
+            }));
+        middleware.layer(inner).oneshot(request).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn updated_by_records_the_user_the_site_agent_forwards() {
+        assert_eq!(
+            updated_by_through_authn("elektra-site-agent", Some("user-1")).await,
+            "user-1"
+        );
+        assert_eq!(
+            updated_by_through_authn("elektra-site-agent", None).await,
+            "spiffe-service-id/elektra-site-agent"
+        );
+        assert_eq!(
+            updated_by_through_authn("other-service", Some("user-1")).await,
+            "spiffe-service-id/other-service"
+        );
     }
 }

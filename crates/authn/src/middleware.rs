@@ -27,6 +27,11 @@ use x509_parser::prelude::{FromDer, X509Certificate, X509Name};
 use crate::config::{AllowedCertCriteria, CertComponent};
 use crate::{SpiffeContext, SpiffeError};
 
+/// gRPC metadata key in which a trusted forwarder names the end user behind a request.
+pub const CALLER_METADATA_KEY: &str = "x-nico-caller";
+
+const MAX_FORWARDED_CALLER_LEN: usize = 128;
+
 // A middleware layer to deal with per-request authentication.
 // This might mean extracting a service identifier from a SPIFFE x509
 // certificate (in which case most of the heavy lifting has already been done by
@@ -64,6 +69,9 @@ pub struct CertDescriptionMiddleware<AZ: Authorization> {
     /// migrated to bearer tokens. Scoped to machine certs — service and admin
     /// client certs are unaffected.
     pub machine_certs_enabled: bool,
+    /// Client certificate principals trusted to name the end user in
+    /// [`CALLER_METADATA_KEY`]. Empty by default, so the metadata is ignored.
+    pub trusted_caller_forwarders: Vec<Principal>,
     _authorization: std::marker::PhantomData<AZ>,
 }
 
@@ -81,6 +89,7 @@ impl<AZ: Authorization> CertDescriptionMiddleware<AZ> {
             extra_allowed_certs,
             bearer_authenticator: None,
             machine_certs_enabled: true,
+            trusted_caller_forwarders: Vec::new(),
             _authorization: std::marker::PhantomData,
         }
     }
@@ -101,6 +110,20 @@ impl<AZ: Authorization> CertDescriptionMiddleware<AZ> {
     pub fn with_machine_certs_enabled(mut self, enabled: bool) -> Self {
         self.machine_certs_enabled = enabled;
         self
+    }
+
+    /// Trusts these client certificate principals to name the end user in
+    /// [`CALLER_METADATA_KEY`].
+    #[must_use]
+    pub fn with_trusted_caller_forwarders(mut self, forwarders: Vec<Principal>) -> Self {
+        self.trusted_caller_forwarders = forwarders;
+        self
+    }
+
+    fn trusts_caller_forwarder(&self, principal: &Principal) -> bool {
+        self.trusted_caller_forwarders
+            .iter()
+            .any(|forwarder| principal.is_proper_subset_of(forwarder))
     }
 }
 
@@ -128,6 +151,8 @@ pub struct CertDescriptionService<S, AZ: Authorization> {
 pub struct AuthContext<AZ: Authorization> {
     pub principals: Vec<Principal>,
     pub authorization: Option<AZ>,
+    /// The end user a trusted forwarder named in [`CALLER_METADATA_KEY`].
+    pub forwarded_caller: Option<String>,
 }
 
 /// Clients may want to include Authorization information (distinct from "authentication" which this
@@ -294,6 +319,23 @@ fn bearer_token_from_headers(headers: &hyper::HeaderMap) -> Option<&str> {
             None
         }
     }
+}
+
+fn forwarded_caller_from_headers(headers: &hyper::HeaderMap) -> Option<String> {
+    let mut values = headers.get_all(CALLER_METADATA_KEY).iter();
+    let value = values.next()?;
+    if values.next().is_some() {
+        tracing::debug!("Ignoring repeated {CALLER_METADATA_KEY} metadata");
+        return None;
+    }
+    let caller = value.to_str().ok().filter(|caller| {
+        (1..=MAX_FORWARDED_CALLER_LEN).contains(&caller.len())
+            && caller.bytes().all(|b| b.is_ascii_graphic())
+    });
+    if caller.is_none() {
+        tracing::debug!("Ignoring invalid {CALLER_METADATA_KEY} metadata");
+    }
+    caller.map(String::from)
 }
 
 // try_external_cert will return a Pricipal::ExternalUser if this looks like some external cert
@@ -520,6 +562,14 @@ impl<T: Authorization> AuthContext<T> {
             _ => None,
         })
     }
+
+    /// The end user to record for this request: the forwarded caller, else the
+    /// external user name. Never authorize on it.
+    pub fn effective_user_name(&self) -> Option<&str> {
+        self.forwarded_caller
+            .as_deref()
+            .or_else(|| self.get_external_user_name())
+    }
 }
 
 impl<T: Authorization> Default for AuthContext<T> {
@@ -530,6 +580,7 @@ impl<T: Authorization> Default for AuthContext<T> {
         AuthContext {
             principals,
             authorization,
+            forwarded_caller: None,
         }
     }
 }
@@ -664,6 +715,7 @@ where
             }
         }
 
+        let mut forwarded_caller = forwarded_caller_from_headers(request.headers());
         let extensions = request.extensions_mut();
         if let Some(conn_attrs) = extensions.get::<Arc<ConnectionAttributes>>() {
             // TLS verified only the end-entity certificate; the client can
@@ -686,6 +738,12 @@ where
                         true
                     }
                     Ok(principal) => {
+                        if self
+                            .authorization_context
+                            .trusts_caller_forwarder(&principal)
+                        {
+                            auth_context.forwarded_caller = forwarded_caller.take();
+                        }
                         auth_context.principals.push(principal);
                         false
                     }
@@ -711,6 +769,9 @@ where
             self.authorization_context
                 .instrumentation
                 .emit(AuthenticationConnectionAttributesMissing);
+        }
+        if forwarded_caller.is_some() {
+            tracing::debug!("Ignoring {CALLER_METADATA_KEY} metadata from an untrusted caller");
         }
 
         extensions.insert(auth_context);
@@ -1375,6 +1436,108 @@ mod tests {
                 .any(|p| matches!(p, Principal::SpiffeMachineIdentifier(_))),
             "no authenticator => no bearer principals, got {principals:?}"
         );
+    }
+
+    async fn forwarded_caller_for(
+        (trust_site_agent, path, callers): (bool, &str, &[&str]),
+    ) -> Option<String> {
+        let mut middleware = CertDescriptionMiddleware::<NoAuthorization>::new(
+            None,
+            spiffe_context(),
+            carbide_instrument::Instrumentation::noop(),
+        );
+        if trust_site_agent {
+            middleware = middleware.with_trusted_caller_forwarders(vec![
+                Principal::SpiffeServiceIdentifier("elektra-site-agent".to_string()),
+            ]);
+        }
+        let inner = tower::service_fn(|req: Request<tonic::body::Body>| async move {
+            let caller = req
+                .extensions()
+                .get::<AuthContext<NoAuthorization>>()
+                .and_then(|ctx| ctx.forwarded_caller.clone());
+            Ok::<_, Infallible>(caller)
+        });
+        let mut builder = Request::builder();
+        for caller in callers {
+            builder = builder.header(CALLER_METADATA_KEY, *caller);
+        }
+        let mut request = builder.body(tonic::body::Body::empty()).unwrap();
+        request
+            .extensions_mut()
+            .insert(Arc::new(ConnectionAttributes {
+                peer_address: "192.0.2.9:4433".parse().expect("socket address"),
+                peer_certificates: vec![spiffe_leaf_certificate(path)],
+            }));
+        middleware.layer(inner).oneshot(request).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn only_a_trusted_forwarder_names_the_caller() {
+        const SITE_AGENT: &str = "/carbide-system/sa/elektra-site-agent";
+        let too_long = "u".repeat(MAX_FORWARDED_CALLER_LEN + 1);
+        check_cases_async(
+            [
+                Case {
+                    scenario: "the site agent forwards a caller",
+                    input: (true, SITE_AGENT, &["user-1"][..]),
+                    expect: Yields(Some("user-1".to_string())),
+                },
+                Case {
+                    scenario: "another service sends a caller",
+                    input: (true, "/carbide-system/sa/other-service", &["user-1"][..]),
+                    expect: Yields(None),
+                },
+                Case {
+                    scenario: "a machine sends a caller",
+                    input: (true, "/carbide-system/machine/m1", &["user-1"][..]),
+                    expect: Yields(None),
+                },
+                Case {
+                    scenario: "the site agent sends no caller",
+                    input: (true, SITE_AGENT, &[][..]),
+                    expect: Yields(None),
+                },
+                Case {
+                    scenario: "the site agent sends two callers",
+                    input: (true, SITE_AGENT, &["user-1", "user-2"][..]),
+                    expect: Yields(None),
+                },
+                Case {
+                    scenario: "the site agent sends a caller with a space",
+                    input: (true, SITE_AGENT, &["user 1"][..]),
+                    expect: Yields(None),
+                },
+                Case {
+                    scenario: "the site agent sends an oversized caller",
+                    input: (true, SITE_AGENT, &[too_long.as_str()][..]),
+                    expect: Yields(None),
+                },
+                Case {
+                    scenario: "no forwarder is configured",
+                    input: (false, SITE_AGENT, &["user-1"][..]),
+                    expect: Yields(None),
+                },
+            ],
+            |input| async move { Ok::<_, Infallible>(forwarded_caller_for(input).await) },
+        )
+        .await;
+    }
+
+    #[test]
+    fn effective_user_name_prefers_the_forwarded_caller() {
+        let mut context = AuthContext::<NoAuthorization> {
+            principals: vec![Principal::ExternalUser(ExternalUserInfo::new(
+                None,
+                "admins".to_string(),
+                Some("alice".to_string()),
+            ))],
+            authorization: None,
+            forwarded_caller: None,
+        };
+        assert_eq!(context.effective_user_name(), Some("alice"));
+        context.forwarded_caller = Some("user-1".to_string());
+        assert_eq!(context.effective_user_name(), Some("user-1"));
     }
 
     #[test]

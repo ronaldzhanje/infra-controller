@@ -514,6 +514,7 @@ async fn validation_run_pages_show_progress_current_work_and_logs(pool: sqlx::Pg
             "admin".into(),
         )],
         authorization: None,
+        forwarded_caller: None,
     };
     for (cursor, count, has_more) in [(0, 100, true), (100, 1, false), (101, 0, false)] {
         let mut request = web_request_builder()

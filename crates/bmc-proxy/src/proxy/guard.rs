@@ -249,6 +249,7 @@ mod tests {
             request.extensions_mut().insert(AuthContext::<()> {
                 principals,
                 authorization: None,
+                forwarded_caller: None,
             });
         }
         request
@@ -319,6 +320,7 @@ mod tests {
                 request_principal_ids(&AuthContext {
                     principals,
                     authorization: None,
+                    forwarded_caller: None,
                 })
             };
             "no authenticated principals" {

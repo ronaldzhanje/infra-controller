@@ -955,7 +955,7 @@ pub(crate) async fn admin_force_delete_machine(
 
     let issued_by = extensions
         .get::<AuthContext>()
-        .and_then(|ctx| ctx.get_external_user_name());
+        .and_then(|ctx| ctx.effective_user_name());
 
     let serial = machine
         .status

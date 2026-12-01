@@ -1124,6 +1124,7 @@ mod tests {
             request.extensions_mut().insert(AuthContext {
                 principals: vec![Principal::SpiffeServiceIdentifier(service_id.to_owned())],
                 authorization: None,
+                forwarded_caller: None,
             });
         }
         request

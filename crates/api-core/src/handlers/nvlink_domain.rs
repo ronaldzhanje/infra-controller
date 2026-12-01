@@ -155,7 +155,7 @@ pub(crate) async fn insert_nv_link_domain_health_report(
     let triggered_by = request
         .extensions()
         .get::<AuthContext>()
-        .and_then(|ctx| ctx.get_external_user_name())
+        .and_then(|ctx| ctx.effective_user_name())
         .map(String::from);
 
     let forge::InsertNvLinkDomainHealthReportRequest {

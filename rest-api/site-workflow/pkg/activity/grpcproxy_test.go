@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/temporal"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"github.com/NVIDIA/infra-controller/rest-api/common/pkg/grpcproxy"
@@ -66,4 +67,33 @@ type proxyErrorInvoker struct {
 // InvokeJSON returns the failure configured by the test.
 func (p proxyErrorInvoker) InvokeJSON(context.Context, string, []byte) ([]byte, error) {
 	return nil, p.err
+}
+
+func TestInvokeGRPCProxyOnSiteForwardsTheCaller(t *testing.T) {
+	cases := []struct {
+		name   string
+		caller string
+		want   []string
+	}{
+		{name: "caller present", caller: "user-1", want: []string{"user-1"}},
+		{name: "caller absent"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			invoker := &metadataInvoker{}
+			_, err := invokeGRPCProxyOnSite(context.Background(), grpcproxy.Core, "InvokeCoreGRPCOnSite",
+				invoker, "", grpcproxy.Request{FullMethod: "/forge.Forge/Version", RequestJSON: []byte(`{}`), Caller: tc.caller})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, invoker.md.Get(grpcproxy.CallerMetadataKey))
+		})
+	}
+}
+
+type metadataInvoker struct {
+	md metadata.MD
+}
+
+func (m *metadataInvoker) InvokeJSON(ctx context.Context, _ string, _ []byte) ([]byte, error) {
+	m.md, _ = metadata.FromOutgoingContext(ctx)
+	return []byte(`{}`), nil
 }

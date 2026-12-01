@@ -109,6 +109,10 @@ pub(crate) fn authenticated_machine_id<T>(
         .transpose()
 }
 
+pub(crate) fn site_agent_principal() -> Principal {
+    Principal::SpiffeServiceIdentifier("elektra-site-agent".to_string())
+}
+
 pub(crate) fn external_user_info<T>(
     request: &tonic::Request<T>,
 ) -> Result<ExternalUserInfo, CarbideError> {

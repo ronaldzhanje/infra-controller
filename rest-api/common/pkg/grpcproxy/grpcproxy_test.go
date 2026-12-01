@@ -76,8 +76,8 @@ func TestPayloadShape(t *testing.T) {
 	}{
 		{
 			name:     "populated request",
-			payload:  Request{FullMethod: "/v1.Flow/Version", RequestJSON: json.RawMessage(`{"a":1}`), EncryptedSecrets: []byte{0x01, 0x02}},
-			expected: `{"fullMethod":"/v1.Flow/Version","requestJson":{"a":1},"encryptedSecrets":"AQI="}`,
+			payload:  Request{FullMethod: "/v1.Flow/Version", RequestJSON: json.RawMessage(`{"a":1}`), EncryptedSecrets: []byte{0x01, 0x02}, Caller: "user-1"},
+			expected: `{"fullMethod":"/v1.Flow/Version","requestJson":{"a":1},"encryptedSecrets":"AQI=","caller":"user-1"}`,
 		},
 		{
 			name:     "empty request omits optional fields",

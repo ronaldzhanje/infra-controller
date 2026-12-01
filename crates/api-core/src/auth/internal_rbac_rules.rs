@@ -1226,9 +1226,7 @@ impl RuleInfo {
                     RulePrincipal::Machineatron => vec![Principal::SpiffeServiceIdentifier(
                         "machine-a-tron".to_string(),
                     )],
-                    RulePrincipal::SiteAgent => vec![Principal::SpiffeServiceIdentifier(
-                        "elektra-site-agent".to_string(),
-                    )],
+                    RulePrincipal::SiteAgent => vec![crate::auth::site_agent_principal()],
                     RulePrincipal::Agent => {
                         vec![Principal::SpiffeMachineIdentifier("".to_string())]
                     }

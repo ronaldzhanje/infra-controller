@@ -317,7 +317,7 @@ pub(crate) async fn set_power_shelf_maintenance(
     let triggered_by = request
         .extensions()
         .get::<AuthContext>()
-        .and_then(|ctx| ctx.get_external_user_name())
+        .and_then(|ctx| ctx.effective_user_name())
         .map(String::from);
 
     let req = request.into_inner();
@@ -557,7 +557,7 @@ pub(crate) async fn insert_power_shelf_health_report(
     let triggered_by = request
         .extensions()
         .get::<AuthContext>()
-        .and_then(|ctx| ctx.get_external_user_name())
+        .and_then(|ctx| ctx.effective_user_name())
         .map(String::from);
 
     let rpc::InsertPowerShelfHealthReportRequest {

@@ -75,6 +75,11 @@ const (
 	// the server's write deadline never reaches the client. Nothing here may
 	// exceed that deadline, however generous the on-site budget looks.
 	WorkflowExecutionTimeout = 45 * time.Second
+
+	// CallerMetadataKey is the gRPC metadata key in which the site agent names
+	// the REST user behind a proxied call. Core trusts it only from the site
+	// agent.
+	CallerMetadataKey = "x-nico-caller"
 )
 
 // Request is the generic proxy workflow/activity input.
@@ -93,6 +98,10 @@ type Request struct {
 	// history; the site decrypts it with the shared site key and merges the
 	// values back into RequestJSON before invoking the backend.
 	EncryptedSecrets []byte `json:"encryptedSecrets,omitempty"`
+
+	// Caller is the ID of the authenticated REST user behind the call, the
+	// same ID REST records in its audit log. Empty when there is none.
+	Caller string `json:"caller,omitempty"`
 }
 
 // Response is the generic proxy workflow/activity output.

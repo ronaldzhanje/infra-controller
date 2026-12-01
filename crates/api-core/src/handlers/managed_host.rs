@@ -205,7 +205,7 @@ pub(crate) async fn set_maintenance(
     let triggered_by = request
         .extensions()
         .get::<AuthContext>()
-        .and_then(|ctx| ctx.get_external_user_name())
+        .and_then(|ctx| ctx.effective_user_name())
         .map(String::from);
     let req = request.into_inner();
     let machine_id: HostMachineId = convert_and_log_machine_id(req.host_id.as_ref())?;

@@ -752,6 +752,44 @@ async fn test_double_insert(pool: sqlx::PgPool) -> Result<(), Box<dyn std::error
     Ok(())
 }
 
+#[crate::sqlx_test]
+async fn test_health_report_records_the_forwarded_caller(
+    pool: sqlx::PgPool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let env = create_env(pool).await;
+    let (host_machine_id, _) = create_managed_host(&env).await.into();
+
+    let mut request = Request::new(rpc::forge::InsertMachineHealthReportRequest {
+        machine_id: Some(host_machine_id.into()),
+        health_report_entry: Some(rpc::forge::HealthReportEntry {
+            report: Some(hr("rest", vec![], vec![("Fan", None, "")]).into()),
+            mode: HealthReportApplyMode::Merge as i32,
+        }),
+    });
+    request.extensions_mut().insert(crate::auth::AuthContext {
+        principals: vec![
+            crate::auth::site_agent_principal(),
+            carbide_authn::middleware::Principal::TrustedCertificate,
+        ],
+        authorization: None,
+        forwarded_caller: Some("user-1".to_string()),
+    });
+    env.api.insert_machine_health_report(request).await?;
+
+    let report = env
+        .api
+        .list_machine_health_reports(Request::new(host_machine_id.into()))
+        .await?
+        .into_inner()
+        .health_report_entries
+        .into_iter()
+        .find_map(|entry| entry.report.filter(|report| report.source == "rest"))
+        .expect("the inserted report");
+    assert_eq!(report.triggered_by.as_deref(), Some("user-1"));
+
+    Ok(())
+}
+
 /// A continuously-firing alert re-reported through `InsertMachineHealthReport`
 /// must keep the `in_alert_since` of its first occurrence, so operators can tell
 /// how long the condition has lasted. New alerts appearing in a later report

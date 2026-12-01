@@ -8,6 +8,7 @@ import (
 	"errors"
 
 	"go.temporal.io/sdk/temporal"
+	"google.golang.org/grpc/metadata"
 
 	"github.com/NVIDIA/infra-controller/rest-api/common/pkg/grpcproxy"
 	cloudutils "github.com/NVIDIA/infra-controller/rest-api/common/pkg/util"
@@ -107,6 +108,10 @@ func invokeGRPCProxyOnSite(
 			return grpcproxy.Response{}, swe.WrapErr(err)
 		}
 		reqJSON = merged
+	}
+
+	if req.Caller != "" {
+		ctx = metadata.AppendToOutgoingContext(ctx, grpcproxy.CallerMetadataKey, req.Caller)
 	}
 
 	respJSON, err := grpcClient.InvokeJSON(ctx, req.FullMethod, reqJSON)

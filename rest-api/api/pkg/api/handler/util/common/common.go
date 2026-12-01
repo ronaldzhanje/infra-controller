@@ -1846,6 +1846,8 @@ func SetupHandler(modelName, handlerName string, c echo.Context) (org string, us
 	user, enrichedLogger, _ := GetUserAndEnrichLogger(c, logger, hs)
 	if user != nil {
 		logger = enrichedLogger
+		ctx = withProxyCaller(ctx, user.ID.String())
+		c.SetRequest(c.Request().WithContext(ctx))
 	}
 
 	return
